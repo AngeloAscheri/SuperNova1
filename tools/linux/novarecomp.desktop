@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=NovaRecomp
-Comment=Metroid Prime Remastered, recompiled (bring your own game files)
+Comment=Super Mario Galaxy and Super Mario Galaxy 2, recompiled (bring your own game files)
 Exec=novarecomp
 Icon=novarecomp
 Categories=Game;

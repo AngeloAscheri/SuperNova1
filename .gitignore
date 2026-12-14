@@ -39,3 +39,4 @@ android/.kotlin/
 *.iml
 tools/android/*.log
 tools/android/logcat.txt
+/Play/
