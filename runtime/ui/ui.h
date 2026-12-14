@@ -53,7 +53,7 @@ void image(uint64_t tex, Box b, float alpha = 1);
 // A list of settings, the same in the game and at the start screen: rows with a name, a value that left and right (or the
 // mouse) change, and a line on what it does for the one pointed at. Scrolls.
 struct Row {
-    std::string name, help;
+    std::string name, help, id;          // (id: where two have the same name)
     std::function<std::string()> value;  // none: a button
     std::function<void(int)> step;       // -1, +1
     std::function<void()> choose;        // OK on it

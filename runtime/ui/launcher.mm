@@ -15,6 +15,7 @@ extern "C" {
 #include "../gamebuild.h"
 #include "../gamelib.h"
 #include "../hle/game.h"
+#include "../input_bind.h"
 #include "../launcher_cli.h"
 #include "../log.h"
 #include "../paths.h"
@@ -438,6 +439,7 @@ extern "C" void launcher_run(const char *) {
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT) { LOG("window closed\n"); exit(0); }
             if (input_user_blocked(&e)) continue;
+            if (bind_capture_event(&e)) continue;
             if (!ui::event(&e) || e.type == SDL_EVENT_KEY_UP || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) input_handle_event(&e);
         }
         menu_apply_window_requests(ui_window());
