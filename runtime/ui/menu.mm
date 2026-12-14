@@ -112,8 +112,8 @@ static Page video(bool) {
                                 g_settings.res_mode = i == 0 ? RES_MATCH : i == 7 ? RES_Q75 : i == 8 ? RES_Q50 : RES_FIXED;
                                 if (lines[i] > 0) g_settings.res_lines = lines[i];
                             }));
-    p.rows.push_back(choice("Picture shape", "As wide as the window: you see more of the galaxy to the sides, up to 32:9. 16:9: as on the Switch, with bars in a wider window.",
-                            {"As wide as the window", "16:9"}, [] { return g_settings.aspect == ASPECT_UNLOCKED ? 0 : 1; },
+    p.rows.push_back(choice("Picture shape", "The window's: you see more of the galaxy to the sides, up to 32:9, or above and below, as on a 16:10 screen. 16:9: as on the Switch, with bars.",
+                            {"The window's", "16:9"}, [] { return g_settings.aspect == ASPECT_UNLOCKED ? 0 : 1; },
                             [](int i) { g_settings.aspect = i ? ASPECT_ORIGINAL : ASPECT_UNLOCKED; }));
     p.rows.push_back(toggle("Fullscreen", "The whole screen, or a window.", &g_settings.fullscreen, [] { want_fullscreen = true; }));
     p.rows.push_back(choice("V-Sync", "On: no tearing, shown as soon as can be. Strict: each picture waits its turn, the evenest when the frame rate is just your "
@@ -420,6 +420,13 @@ void ui_test_keys(void) {
     }
 }
 
+// What skips a cutscene, in the words of the device in use: whatever Plus is set to (runtime/hle/skip.c)
+static std::string skip_button() {
+    const int icons = g_settings.button_icons;
+    std::string n = icons == 4 || (!icons && input_keys_in_use()) ? bind_key_label(g_bind_key[BIND_PLUS]) : bind_pad_label(g_bind_pad[BIND_PLUS]);
+    return n == "Escape" ? "Esc" : n == "Menu" ? "Start" : n;
+}
+
 extern "C" void menu_render(void *cmd, uint32_t w, uint32_t h) {
     const bool show = open_now;
     const bool dark = skip_running(), hint = skip_hint(), fast = !dark && game_speed() > 1;
@@ -433,9 +440,8 @@ extern "C" void menu_render(void *cmd, uint32_t w, uint32_t h) {
         text(SMALL, 26, W / 2, H - 46, SOFT, "B back     LB / RB pages     Back + Start or F1 closes", 0.5f, true);
     }
     if (!show && (dark || hint)) {
-        const float x = W - 70, y = H - 64;
-        if (dark) star(x, y, 30, YELLOW, WHITE, (float)(now * 3));
-        else text(NORMAL, 34, x + 30, y, WHITE, input_keys_in_use() ? "Esc: skip" : "Start: skip", 1, true);
+        if (dark) star(W - 70, H - 64, 30, YELLOW, WHITE, (float)(now * 3));
+        else text(NORMAL, 32, W - 40, H - 32, WHITE, (skip_button() + ": skip").c_str(), 1, true);  // (below the game's own button there)
     }
     if (!show && fast)  // two arrows
         for (int i = 0; i < 2; i++) {

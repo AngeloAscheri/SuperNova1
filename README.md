@@ -22,8 +22,8 @@ graphics run on your graphics card's Vulkan driver.
 - Both games from one start screen; you can set up one or both
 - 60 fps as on the Switch, or **90, 120, 144 fps and more**: the pictures in between are drawn from the game's own, the
   camera, Mario, enemies and particles each part of the way
-- The picture as wide as your window, up to **32:9**: you see more of the galaxy to the sides, and the HUD keeps its
-  proportions at the edges
+- The picture in your window's shape, up to **32:9**: you see more of the galaxy to the sides, or above and below on a
+  **16:10** screen such as the Steam Deck's, and the HUD keeps its proportions at the edges
 - As sharp as your display, 4K and up, always: the games' own resolution drops when the Switch is busy are gone
 - **HDR** on a display that has it switched on: stars, fire and glows brighter than white
 - The **Star Pointer** your way: on the left stick (hold R, Mario stands still), with the mouse, or with a controller's gyro

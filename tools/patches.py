@@ -40,11 +40,17 @@ def before(fn, arg):
     return lambda gen, a: f'{{ extern void {fn}(uint32_t); {fn}({arg}); }} ' + own(gen, a)
 
 
+def own_float0(fn):
+    """s0 = fn(s0), then the instruction"""
+    return lambda gen, a: f'{{ extern uint32_t {fn}(uint32_t); c->v[0] = {fn}((uint32_t)c->v[0]); }} ' + own(gen, a)
+
+
 # ---- The picture's shape (runtime/hle/picture.c). Galaxy lays itself out for two: 4:3, 608 units wide, and 16:9, 832
-# (812 in the second game), always 456 high; its camera's aspect is 16 / 9, or that width over that height. A wider
+# (812 in the second game), always 456 high; its camera's aspect is 16 / 9, or that width over that height. Any other
 # window is a third: the same functions, with the window's width.
 PICTURE = {
     'smg1': {
+        0xe720c: own_float0('rt_fovy'),                           # CameraContext::setFovy
         0x1d9ec: load(19, 0x340, 'rt_screen_width'),              # MR::getScreenWidth
         0x92dcc: load(8, 0x3fe38e39, 'rt_screen_aspect'),         # CameraContext::getAspect
         0xe73bc: load(8, 0x3fe38e39, 'rt_screen_aspect'),         # ... inlined: CameraContext::updateProjectionMtx
@@ -52,10 +58,11 @@ PICTURE = {
         0x12d39c: load(8, 0x44500000, 'rt_screen_width_f'),       # frame buffer position -> screen position
         # the 2D's layouts are placed on a 4:3 screen stretched to the picture's; their pieces are squeezed back to
         # their own shape by 3 / 4 for 16:9 (nw4r's "location adjust"), the ones that should fill it not
-        0x1d468: layout_adjust(20, 0x3f400000, 19),        # LayoutManager::calcAnim
+        0x1d468: layout_adjust(20, 0x3f400000, 19),               # LayoutManager::calcAnim
         0x279c60: load(8, 0x3f400000, 'rt_layout_adjust'),        # MR::copyLayoutDrawInfoWithAspect
         0x2f98e4: load(9, 0x3f3b13b1, 'rt_layout_adjust'),        # (608 / 832)
         0x2f99a4: load(9, 0x3f3b13b1, 'rt_layout_adjust'),
+        **{a: load(r, 0x3f800000, 'rt_layout_adjust_y') for a, r in ((0x1d470, 8), (0x279c50, 10), (0x2f98dc, 8), (0x2f999c, 8))},
         0x13dd0c: load(8, 0x3faa9fbe, 'rt_screen_aspect'),        # (1.333, the same the other way round)
         # Mario's shadow (CollisionShadow::drawAndCaptureTex): his silhouette goes into a texture through a circle drawn
         # in 2D, its place and size made for the 832 units. In a wider window it missed most of him
@@ -63,15 +70,18 @@ PICTURE = {
         0x9fbe8: before('rt_screen_own_width', 0),
     },
     'smg2': {
+        0x2fff2c: own_float0('rt_fovy'),                          # CameraContext::setFovy
+        0x2d8968: own_float0('rt_fovy_own'),                      # one kept while the camera zooms, to be set again
         0xe2be4: load(9, 0x32c, 'rt_screen_width'),
         0x2ffeb8: load(8, 0x3fe3ee09, 'rt_screen_aspect'),
         0xe2c60: load(8, 0x444b0000, 'rt_screen_width_f'),
         0xe2cbc: load(8, 0x444b0000, 'rt_screen_width_f'),
-        0x99f78: load(8, 0x3f408312, 'rt_layout_adjust'),
+        0x99f78: load(8, 0x3f408312, 'rt_layout_squeeze'),
         # (608 / 812)
         0x2553f0: layout_adjust(9, 0x3f3faf4a, 19),               # LayoutManager::calcAnim
-        **{a: load(r, 0x3f3faf4a, 'rt_layout_adjust') for a, r in ((0x261fec, 9), (0x2620ac, 9), (0x298318, 25),
-                                                                  (0x29858c, 8), (0x29861c, 8), (0x2986a8, 8))},
+        **{a: load(9, 0x3f3faf4a, 'rt_layout_adjust') for a in (0x261fec, 0x2620ac)},
+        **{a: load(8, 0x3f800000, 'rt_layout_adjust_y') for a in (0x2553e8, 0x261fe4, 0x2620a4)},
+        **{a: load(r, 0x3f3faf4a, 'rt_layout_squeeze') for a, r in ((0x298318, 25), (0x29858c, 8), (0x29861c, 8), (0x2986a8, 8))},
         0x2554bc: load(26, 0x3faaf287, 'rt_screen_aspect'),       # (812 / 608)
         0x25cfec: load(8, 0x3faa9fbe, 'rt_screen_aspect'),        # (1.333)
         # the storybook levels' page (StoryBook): a model held before the camera, its edge the picture's frame

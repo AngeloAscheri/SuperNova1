@@ -68,16 +68,19 @@ bool tape_set_movie(const GuestSet *s) {
 }
 VkViewport tape_movie_view(VkViewport v) {
     extern float picture_shape(void);  // runtime/hle/picture.c
-    float w = v.width / picture_shape();
+    float s = picture_shape(), w = s > 1 ? v.width / s : v.width, h = s < 1 ? v.height * s : v.height;
     v.x += (v.width - w) / 2, v.width = w;
+    v.y += (v.height - h) / 2, v.height = h;
     return v;
 }
 void tape_movie_sides(VkCommandBuffer cb, VkViewport all, VkViewport movie) {
     int32_t x0 = (int32_t)all.x, x1 = (int32_t)(movie.x + 0.5f), x2 = (int32_t)(movie.x + movie.width + 0.5f), x3 = (int32_t)(all.x + all.width + 0.5f);
-    if (x1 <= x0 || x3 <= x2) return;
+    int32_t y0 = (int32_t)all.y, y1 = (int32_t)(movie.y + 0.5f), y2 = (int32_t)(movie.y + movie.height + 0.5f), y3 = (int32_t)(all.y + all.height + 0.5f);
+    bool beside = x1 > x0 && x3 > x2, above = y1 > y0 && y3 > y2;
+    if (!beside && !above) return;
     VkClearAttachment a = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .clearValue.color.float32 = {0, 0, 0, 1}};
-    VkClearRect r[2] = {{{{x0, (int32_t)all.y}, {(uint32_t)(x1 - x0), (uint32_t)(all.height + 0.5f)}}, 0, 1},
-                        {{{x2, (int32_t)all.y}, {(uint32_t)(x3 - x2), (uint32_t)(all.height + 0.5f)}}, 0, 1}};
+    VkClearRect r[2] = {{beside ? (VkRect2D){{x0, y0}, {(uint32_t)(x1 - x0), (uint32_t)(y3 - y0)}} : (VkRect2D){{x0, y0}, {(uint32_t)(x3 - x0), (uint32_t)(y1 - y0)}}, 0, 1},
+                        {beside ? (VkRect2D){{x2, y0}, {(uint32_t)(x3 - x2), (uint32_t)(y3 - y0)}} : (VkRect2D){{x0, y2}, {(uint32_t)(x3 - x0), (uint32_t)(y3 - y2)}}, 0, 1}};
     vkCmdClearAttachments(cb, 1, &a, 2, r);
 }
 uint32_t tape_set_copy(VkCommandBuffer cb, VkDescriptorSet set) {
