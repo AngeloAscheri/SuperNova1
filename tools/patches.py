@@ -113,7 +113,10 @@ TILT = {
         0x485c40: after('rt_ray_tutorial', 19),     # SurfRayTutorial::update
         0x48c368: after('rt_ball_tutorial', 19),    # TamakoroTutorial::control
     },
-    'smg2': {0x315e48: after('rt_ball_tilt', 20, 19)},
+    'smg2': {
+        0x315e48: after('rt_ball_tilt', 20, 19),    # SphereAccelSensorController::clacXY
+        0x3166f0: after('rt_ball_tutorial', 19),    # TamakoroTutorial::control
+    },
 }
 
 def skip_movie(gen, a):
