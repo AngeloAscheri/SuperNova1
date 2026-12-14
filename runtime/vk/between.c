@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "../platform.h"
+#include "../hle/skip.h"
 #include "../settings.h"
 #include "tape.h"
 
@@ -34,7 +35,7 @@ int between_rate(void) {  // pictures a second; 60: the game's own frames, nothi
     int r = forced > 0 ? forced : g_settings.frame_rate;
     return r < 60 ? 60 : r > 60 * MAX_OUT ? 60 * MAX_OUT : r;
 }
-bool between_on(void) { return between_rate() > 60; }
+bool between_on(void) { return between_rate() > 60 && game_speed() == 1; }
 
 // ================================================================== a frame's draws
 typedef struct { float m[3][4]; } Mtx;

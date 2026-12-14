@@ -484,6 +484,7 @@ class Module:
                 out.append(f'L_{a:x}:;')
             if a in PATCHES:  # hand-written replacement for one instruction (tools/patches.py)
                 flush()
+                self.here = (jump, refs)  # (patches.py own: the instruction as it would have been)
                 out.append('    ' + PATCHES[a](self, a))
                 last = 'op'
                 continue

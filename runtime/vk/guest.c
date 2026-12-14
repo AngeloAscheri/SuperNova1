@@ -14,6 +14,7 @@
 
 #include "../hle.h"
 #include "../hle/picture.h"
+#include "../hle/skip.h"
 #include "../settings.h"
 #include "../ui/menu.h"
 #include "../log.h"
@@ -749,7 +750,7 @@ static void draw_show(const Show *p) {
     vkCmdSetViewport(cb, 0, 1, &vp);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_layout, 0, 1, set, 0, NULL);
-    vkCmdDraw(cb, 3, 1, 0, 0);
+    if (!skip_running()) vkCmdDraw(cb, 3, 1, 0, 0);
     vkCmdSetScissor(cb, 0, 1, &(VkRect2D){{0, 0}, g_vk.sc_extent});
     {   // (test) LARECOMP_MENU_AT=<frame>: the menu opens there
         const char *e = ENV("LARECOMP_MENU_AT");
@@ -843,9 +844,10 @@ void vk_guest_represent(void) {
 // The console's display holds the game to 60 frames a second (its swapchain is FIFO): when this one is due
 static uint64_t pace_time(void) {
     static uint64_t next;
-    const uint64_t period = 16666667;
+    const int speed = ENV("LARECOMP_UNCAPPED") ? 0 : game_speed();
+    const uint64_t period = 16666667 / (uint64_t)(speed ? speed : 1);
     uint64_t now = plat_now_ns();
-    if (ENV("LARECOMP_UNCAPPED")) return now;  // (test: how fast it can go)
+    if (!speed) return next = now;  // (test: how fast it can go)
     if (now > next + period) next = now;  // (late: no catching up in a burst)
     uint64_t t = next;
     next += period;
@@ -854,9 +856,11 @@ static uint64_t pace_time(void) {
 
 // The frame, and the ones on the way to it, to the thread that shows them
 static void present_between(int idx, uint64_t due) {
-    static uint64_t n;  // frames of the game's since it began
+    static uint64_t n, last;  // frames of the game's since it began
     static int rate;
     const int r = between_rate();
+    if (total_frames != last + 1) rate = 0;  // (it stopped for a while: fast-forward, a skipped scene)
+    last = total_frames;
     if (r != rate) rate = r, n = 0, between_forget(), LOG("[between] %d pictures a second\n", r);
     const Tape *t = tape_present();
     n++;
@@ -907,8 +911,12 @@ GUEST_VK("vkQueuePresentKHR", g_vkQueuePresentKHR) {
         plat_sleep_until_ns(due);
         if (g_timeline) timeline_note("pace", 0, tp);
         show_wait(show_seq);
-        Show p = game_picture(idx, total_frames + 1);
-        draw_show(&p);
+        static uint64_t last;  // (faster than 60 a second: those that can be seen, so V-Sync doesn't hold the game)
+        if (game_speed() == 1 || plat_now_ns() - last > 14000000 || ENV("LARECOMP_SHOT_AT")) {
+            last = plat_now_ns();
+            Show p = game_picture(idx, total_frames + 1);
+            draw_show(&p);
+        }
     }
     {   // for the frames after it
         float dw = (float)g_vk.sc_extent.width, dh = (float)g_vk.sc_extent.height;

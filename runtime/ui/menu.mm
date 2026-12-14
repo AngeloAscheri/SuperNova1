@@ -11,6 +11,7 @@
 #include "ui.h"
 extern "C" {
 #include "../hle/game.h"
+#include "../hle/skip.h"
 #include "../input_bind.h"
 #include "../log.h"
 #include "../mods.h"
@@ -25,6 +26,7 @@ void menu_test_open(void);
 bool menu_input_captured(void);
 int menu_keyboard_run(const char *initial, int max_len, char *out, int cap);
 SDL_Window *ui_window(void);
+bool input_keys_in_use(void);  // runtime/hle/input.c
 double vk_shown_rate(void);  // runtime/vk/guest.c: pictures a second, just now
 }
 using namespace ui;
@@ -194,6 +196,8 @@ static Page game_page(bool in_game) {
     p.name = "Game";
     p.rows.push_back(choice("Language", in_game ? "The game's text. From the next start on." : "The game's text. Automatic: your computer's language.", names,
                             [] { return g_settings.language; }, [](int i) { g_settings.language = i; }));
+    p.rows.push_back(choice("Fast-forward", "How fast the game runs while F4 is held, or Back and the right trigger on a controller. Start skips a cutscene.",
+                            {"2 times", "3 times", "4 times"}, [] { return g_settings.fast_forward - 2; }, [](int i) { g_settings.fast_forward = i + 2; }));
     if (!in_game) p.rows.push_back(toggle("Look for updates", "The start screen asks GitHub for a newer NovaRecomp.", &g_settings.check_updates));
     if (in_game) {
         p.rows.push_back(heading("Leave"));
@@ -398,7 +402,8 @@ void ui_test_keys(void) {
 
 extern "C" void menu_render(void *cmd, uint32_t w, uint32_t h) {
     const bool show = open_now;
-    if (!show && !g_settings.show_fps) return;
+    const bool dark = skip_running(), hint = skip_hint(), fast = !dark && game_speed() > 1;
+    if (!show && !g_settings.show_fps && !dark && !hint && !fast) return;
     if (show) ui_test_keys();
     if (!begin((float)w, (float)h)) return;
     if (show) {
@@ -407,6 +412,16 @@ extern "C" void menu_render(void *cmd, uint32_t w, uint32_t h) {
         if (!settings_draw({(W - pw) / 2, (H - ph) / 2 - 20, pw, ph}, true)) set_open(false);
         text(SMALL, 26, W / 2, H - 46, SOFT, "B back     LB / RB pages     Back + Start or F1 closes", 0.5f, true);
     }
+    if (!show && (dark || hint)) {
+        const float x = W - 70, y = H - 64;
+        if (dark) star(x, y, 30, YELLOW, WHITE, (float)(now * 3));
+        else text(NORMAL, 34, x + 30, y, WHITE, input_keys_in_use() ? "Esc: skip" : "Start: skip", 1, true);
+    }
+    if (!show && fast)  // two arrows
+        for (int i = 0; i < 2; i++) {
+            const float x = W - 96 + (float)i * 28, y = 48;
+            dl->AddTriangleFilled(P(x, y - 18), P(x + 26, y), P(x, y + 18), IM_COL32(255, 222, 70, 230));
+        }
     if (g_settings.show_fps) {
         char t[40];
         snprintf(t, sizeof t, "%.0f", vk_shown_rate());

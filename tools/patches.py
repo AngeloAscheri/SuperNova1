@@ -13,9 +13,9 @@ VARIANTS = {}
 
 def own(gen, a):
     """The instruction's own code, as gen.py would emit it"""
-    from lifter import emit_asm_batch
-    li = gen.lift(a)
-    return emit_asm_batch([li.asm]) if li.kind == 'asm' else li.code
+    code = ' '.join(x.strip() for x in gen.render_single(gen.lift(a), a, *gen.here))
+    assert code, f'{a:#x}: nothing left of the instruction'
+    return code
 
 
 def load(reg, was, fn):
@@ -116,9 +116,25 @@ TILT = {
     'smg2': {0x315e48: after('rt_ball_tilt', 20, 19)},
 }
 
+def skip_movie(gen, a):
+    """After MR::isActiveMoviePlayer(): on to the part that ends the movie, when asked to"""
+    to = a - 0x3114c0 + 0x311564
+    return f'{{ extern uint32_t rt_skip_movie(void); if ((c->x[0] & 1) && rt_skip_movie()) goto L_{to:x}; }} ' + own(gen, a)
+
+
+# ---- Skipping cutscenes (runtime/hle/skip.c)
+SKIP = {
+    'smg1': {
+        0xfcdc8: after('rt_demo_director', 19),     # DemoDirector's constructor, at its end
+        0x1e2f4: unless('rt_no_3d'),                # GameScene::draw: draw3D
+        0x3114c0: skip_movie,                       # MoviePlayingSequence::trySkip
+    },
+    'smg2': {0x1959e0: after('rt_demo_director', 19), 0x184458: unless('rt_no_3d')},
+}
+
 GAMES = {  # main's build id (its first digits) -> its tables
-    '0b4724e22d51a00b': [PICTURE['smg1'], RESOLUTION['smg1'], WARP['smg1'], TILT['smg1']],
-    'c3225b609ad4f3ba': [PICTURE['smg2'], RESOLUTION['smg2'], TILT['smg2']],
+    '0b4724e22d51a00b': [PICTURE['smg1'], RESOLUTION['smg1'], WARP['smg1'], TILT['smg1'], SKIP['smg1']],
+    'c3225b609ad4f3ba': [PICTURE['smg2'], RESOLUTION['smg2'], TILT['smg2'], SKIP['smg2']],
 }
 
 

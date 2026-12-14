@@ -45,6 +45,7 @@ typedef struct {
     float wiimote_area;    // how much of its camera's view the screen is (0.2..1; smaller: less movement)
     float wiimote_smooth;  // its pointer's smoothing, 0..0.9
     // Game
+    int fast_forward;      // how many times as fast (runtime/hle/skip.c), 2 to 4
     int language;          // LANG_AUTO or an index into g_language_codes
     int last_game;         // the one played last, 0 or 1: the start screen points at it
     bool check_updates;    // the start screen asks GitHub for a newer release
