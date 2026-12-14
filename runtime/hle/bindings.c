@@ -15,23 +15,22 @@ _Static_assert(BIND_MOUSE_LEFT == SDL_SCANCODE_COUNT, "mouse buttons follow SDL'
 // Defaults: by position, as on a Switch controller (east = A, south = B, north = X, west = Y: the bottom button
 // jumps on every controller; the menus go by the labels, bind_face_label; Face buttons: Xbox swaps them), triggers =
 // ZL / ZR;
-// keyboard and mouse as a PC shooter, for the game's Dual Stick scheme: WASD move, the mouse aims (runtime/hle/game.c
-// mouse aim; the arrows turn), left click shoots (ZR), right click locks on / scans (ZL), Space jumps (B), F fires a
-// missile (R), Left Ctrl morphs (Y), Q / E / R / T the Combat / Scan / Thermal / X-Ray visors (d-pad up / right /
-// down / left), 1-4 the beams, Tab the map (Plus), Esc the pause menu (Minus), Enter = A, X = X (beam select),
-// Left Shift = L (jump). In menus Space accepts and Left Alt goes back (BIND_MENU_*: the user's choice, 2026-11-13).
+// keyboard and mouse: WASD moves, the arrows turn the camera, the mouse is the Star Pointer (runtime/hle/pointer.c): its
+// left button grabs and confirms (A, wherever the mouse is the pointer: input.c), its right one shoots Star Bits (ZR).
+// Space jumps and confirms (A), Left Shift spins (Y), Left Ctrl crouches (ZL), Q puts the camera behind Mario (L), R the
+// pointer in the middle (R), Esc pauses (Plus), Tab is Minus, Backspace goes back (B).
 #define DEF_PAD { \
     SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_WEST, \
     SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, \
     SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, PADB_LTRIGGER, PADB_RTRIGGER, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK, \
     SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_DOWN}
 #define DEF_KEY { \
-    SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE, SDL_SCANCODE_X, SDL_SCANCODE_LCTRL, SDL_SCANCODE_H, 0, \
-    SDL_SCANCODE_LSHIFT, SDL_SCANCODE_F, BIND_MOUSE_RIGHT, BIND_MOUSE_LEFT, SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE, \
-    SDL_SCANCODE_T, SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_R, \
+    SDL_SCANCODE_SPACE, SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_X, SDL_SCANCODE_LSHIFT, 0, 0, \
+    SDL_SCANCODE_Q, SDL_SCANCODE_R, SDL_SCANCODE_LCTRL, BIND_MOUSE_RIGHT, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_TAB, \
+    SDL_SCANCODE_F, SDL_SCANCODE_T, SDL_SCANCODE_H, SDL_SCANCODE_G, \
     SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, \
-    SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3, SDL_SCANCODE_4, \
-    SDL_SCANCODE_SPACE, SDL_SCANCODE_LALT}
+    SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, 0, 0, 0, 0, \
+    SDL_SCANCODE_RETURN, SDL_SCANCODE_LALT}
 // GameCube layout (g_settings.gamecube; issue #62): a GameCube controller's buttons where the game's Classic scheme
 // (the GameCube's controls, on a Switch controller's buttons: Remastered's manual, pp. 10-11) has them, so each does
 // what it did on the GameCube - GC_DEFAULTS:
@@ -252,16 +251,14 @@ static const char *const k_actions_classic[BIND_KEY_COUNT] = {
 };
 // TTYD's, in the words of its own pause menu's Controls page (ui.msbt MainMenuController_*; issue #1: the table
 // showed Metroid Prime's above)
-static const char *const k_actions_ttyd[BIND_KEY_COUNT] = {
-    "Jump / Confirm", "Hammer / Back", "Partner Abilities", "Plane Mode / Boat Mode", "", "", "Partner Ring (hold)",
-    "Status", "Partner Hint", "Paper Mode (hold), Tube Mode (+ turn the stick)", "Menu", "Menu", "Party", "Gear",
-    "Badges", "Journal",
-    "Move / Select", "Move / Select", "Move / Select", "Move / Select", "Scroll text", "Scroll text", "", "",
-    "", "", "", "", "Confirm (A)", "Go back (B)",
+static const char *const k_actions_galaxy[BIND_KEY_COUNT] = {
+    "Jump, confirm, grab", "Jump, back", "Spin", "Spin", "", "", "Camera behind Mario", "Star Pointer to the middle",
+    "Crouch, ground pound", "Shoot Star Bits", "Pause", "", "Camera left", "Camera up", "Camera right", "Camera down",
+    "Move", "Move", "Move", "Move", "Camera", "Camera", "Camera", "Camera", "", "", "", "", "Confirm in menus", "Back in menus",
 };
 const char *bind_input_action(int slot) {
     if (slot < 0 || slot >= BIND_KEY_COUNT) return "";
-    return !PRIME_OPTIONS ? k_actions_ttyd[slot] : (g_gc_on ? k_actions_classic : k_actions)[slot];
+    return !PRIME_OPTIONS ? k_actions_galaxy[slot] : (g_gc_on ? k_actions_classic : k_actions)[slot];
 }
 // The beam keys (X held, then the d-pad) are Metroid Prime's: TTYD hides them and leaves them inert
 bool bind_slot_used(int slot) {

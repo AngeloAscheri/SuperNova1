@@ -28,8 +28,51 @@ void game_hooks_init(void) {  // (each boot, after dispatch_init)
     pointer_hooks_init();
 }
 
-// ---- where the player is: not known yet
-const char *game_level_name(void) { return "?"; }
+// ---- where the player is. The GameSystem's scene controller keeps what's running: the scene ("Logo", "Title", "Game"
+// ...), the stage as its files are named ("FileSelect", "EggStarGalaxy" ...) and the scenario (the star chosen)
+static const struct { const char *game; uint64_t system; int name; } k_system[] = {  // (name: how long one is)
+    {"smg1", MAIN_BASE + 0xaa455178ull, 0x20}, {"smg2", MAIN_BASE + 0x98a80178ull, 0x40}};
+static bool name_at(uint64_t a, char out[33]) {
+    for (int i = 0; i < 32; i++) {
+        char ch = *(const char *)(uintptr_t)(a + (uint64_t)i);
+        out[i] = ch;
+        if (!ch) return i > 0;
+        if (ch < 0x20 || ch > 0x7E) return false;
+    }
+    return false;
+}
+bool game_where(char scene[33], char stage[33], int *scenario) {
+    scene[0] = stage[0] = 0, *scenario = 0;
+    for (size_t i = 0; i < sizeof k_system / sizeof k_system[0]; i++) {
+        if (strcmp(k_system[i].game, game_info()->id)) continue;
+        uint64_t sys = *(const uint64_t *)(uintptr_t)k_system[i].system;
+        if (sys < GUEST_LO || sys > GUEST_HI - 0x100) return false;
+        uint64_t ctl = *(const uint64_t *)(uintptr_t)(sys + 0x48);
+        if (ctl < GUEST_LO || ctl > GUEST_HI - 0x100) return false;
+        if (!name_at(ctl, scene)) return false;
+        if (!name_at(ctl + (uint64_t)k_system[i].name, stage)) stage[0] = 0;
+        *scenario = *(const int *)(uintptr_t)(ctl + (uint64_t)k_system[i].name * 2);
+        return true;
+    }
+    return false;
+}
+void game_note_place(void) {  // (each presented frame: the log says where the player goes)
+    static char was[80];
+    char scene[33], stage[33], now[80];
+    int n;
+    if (!game_where(scene, stage, &n)) return;
+    snprintf(now, sizeof now, "%s%s%s", scene, stage[0] ? ", " : "", stage);
+    if (n > 0 && n < 20) snprintf(now + strlen(now), sizeof now - strlen(now), ", star %d", n);
+    if (!strcmp(now, was)) return;
+    snprintf(was, sizeof was, "%s", now);
+    LOG("[state] %s\n", now);
+}
+const char *game_level_name(void) {
+    static _Thread_local char stage[33];
+    char scene[33];
+    int n;
+    return game_where(scene, stage, &n) && stage[0] ? stage : "?";
+}
 bool game_place(char *region, size_t rcap, char *chapter, size_t ccap) {
     if (rcap) region[0] = 0;
     if (ccap) chapter[0] = 0;

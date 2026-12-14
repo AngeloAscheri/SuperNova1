@@ -6,7 +6,7 @@
 // points, whether there's a sensor to tell, and whether it was put back in the middle just now - by R, held or not (and
 // by ZR, Star Bits, with no sensor). What the stick adds goes on top there, so the gyro keeps working and the pointer
 // stops at the screen's sides. Without a gyro the game sees a controller held level (motion.c), whose pointer rests in
-// the middle, and the stick does all of it.
+// the middle, and the stick does all of it. With the mouse the pointer is simply where the mouse is.
 #include <math.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -62,6 +62,16 @@ static void rt_pointer_update(Cpu *c) {
     last_ns = now;
     if (dt > 0.05f) dt = 0.05f;  // (a pause: no jump)
     if (LD8(st + S_RESET) || !g_settings.stick_pointer) g_add[0] = g_add[1] = 0;
+    float mx, my, r[4];
+    extern bool input_mouse_points(float *x, float *y);  // runtime/hle/input.c
+    extern void vk_game_rect(float r[4]);                // runtime/vk/guest.c: the picture in the window
+    if (LD8(st + S_SENSOR) && input_mouse_points(&mx, &my)) {  // the mouse: just where it is
+        vk_game_rect(r);
+        g_add[0] = g_add[1] = 0;
+        wrf(st + S_X, fmaxf(-1, fminf(1, (mx - r[0]) / r[2] * 2 - 1)));
+        wrf(st + S_Y, fmaxf(-1, fminf(1, (my - r[1]) / r[3] * 2 - 1)));
+        return;
+    }
     if (!LD8(st + S_SENSOR) || !g_settings.stick_pointer) return;
     float s[2];
     for (int i = 0; i < 2; i++) {

@@ -924,6 +924,8 @@ GUEST_VK("vkQueuePresentKHR", g_vkQueuePresentKHR) {
     }
     extern void input_frame(uint64_t frame);
     input_frame(total_frames);
+    extern void game_note_place(void);  // runtime/hle/game.c ([state])
+    game_note_place();
     extern void fnprof_frame(uint64_t frame);
     fnprof_frame(total_frames);
     plat_sample_frame(total_frames);

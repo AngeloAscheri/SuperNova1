@@ -166,12 +166,16 @@ static const char *const GAME_FILES[] = {"exefs", "romfs", "romfs.src", "romfs.s
                                          GAMELIB_NAME ".id", ".gamebuild", ".extract", "extract.log", "xci_secure",
                                          "nso_raw", "update_pfs", ".DS_Store"};
 
-// game_dir must be <data root>/extracted, a real folder (a dev worktree's symlinked extracted/ is refused)
+// game_dir must be <data root>/extracted/<game>, a real folder (a source checkout's symlinked ones are refused)
 static bool game_dir_ok(const char *game_dir) {
     char want[1100], got[1100];
-    snprintf(want, sizeof want, "%s" SEP "extracted", g_root);
     if (!g_root[0] || is_link(game_dir) || !resolve(game_dir, got, sizeof got)) return false;
-    return path_eq(want, got);
+    static const char *const games[] = {"smg1", "smg2"};
+    for (int i = 0; i < 2; i++) {
+        snprintf(want, sizeof want, "%s" SEP "extracted" SEP "%s", g_root, games[i]);
+        if (path_eq(want, got)) return true;
+    }
+    return false;
 }
 
 bool rt_remove_game_file(const char *game_dir, const char *name) {
@@ -193,7 +197,7 @@ bool rt_remove_game_file(const char *game_dir, const char *name) {
 
 bool rt_remove_game_files(const char *game_dir) {
     if (!game_dir_ok(game_dir)) {
-        fprintf(stderr, "[paths] refusing to delete game files in %s (not <data root>/extracted)\n", game_dir);
+        fprintf(stderr, "[paths] refusing to delete game files in %s (not <data root>/extracted/<game>)\n", game_dir);
         return false;
     }
     bool ok = true;
