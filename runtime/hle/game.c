@@ -98,6 +98,15 @@ void game_note_place(void) {  // (each presented frame: the log says where the p
     snprintf(was, sizeof was, "%s", now);
     LOG("[state] %s\n", now);
 }
+const char *game_level_name(void);
+// Whether the stage has a glider, steered by tilting the controller (motion.c; star balls and rays are known by their code)
+int game_tilts(void) {
+    static const char *const stages[] = {
+        "JungleGliderGalaxy", "ChallengeGliderGalaxy"};
+    const char *at = game_level_name();
+    for (size_t i = 0; i < sizeof stages / sizeof stages[0]; i++) if (!strcmp(at, stages[i])) return 1;
+    return 0;
+}
 const char *game_level_name(void) {
     static _Thread_local char stage[33];
     char scene[33];

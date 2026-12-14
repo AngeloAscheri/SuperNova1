@@ -128,6 +128,9 @@ static Page controls(bool) {
     Row speed = slider("Pointer speed", "How fast the stick moves it.", &g_settings.stick_pointer_speed, 25, 400, 25, percent);
     speed.enabled = [] { return g_settings.stick_pointer; };
     p.rows.push_back(speed);
+    p.rows.push_back(choice("Tilt with the left stick", "A ray, a star ball or a glider is steered by tilting the controller. The left stick does it instead: "
+                            "by itself where the controller has no gyro, or always.", {"Without a gyro", "Always", "Never"},
+                            [] { return g_settings.stick_tilt; }, [](int i) { g_settings.stick_tilt = i; }));
     p.rows.push_back(toggle("Motion controls", "The controller's gyro points, tilts and spins, as a Joy-Con's does. Off if it drifts or the controller lies on a table.", &g_settings.gyro));
     p.rows.push_back(heading("Controller"));
     p.rows.push_back(choice("Face buttons", "By their labels: A is A wherever it is. As on a Switch: by place, A on the right. Xbox: A at the bottom.",

@@ -61,6 +61,8 @@ static void rt_pointer_update(Cpu *c) {
     float dt = last_ns ? (float)((double)(now - last_ns) * 1e-9) : 0;
     last_ns = now;
     if (dt > 0.05f) dt = 0.05f;  // (a pause: no jump)
+    extern bool motion_tilting(void);  // runtime/hle/motion.c: the left stick tilts the controller, which would move the pointer
+    if (motion_tilting() && LD8(st + S_SENSOR)) wrf(st + S_X, 0), wrf(st + S_Y, 0);
     if (LD8(st + S_RESET) || !g_settings.stick_pointer) g_add[0] = g_add[1] = 0;
     float mx, my, r[4];
     extern bool input_mouse_points(float *x, float *y);  // runtime/hle/input.c

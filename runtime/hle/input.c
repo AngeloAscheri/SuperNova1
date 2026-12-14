@@ -1094,6 +1094,10 @@ static void fill_state(Cpu *c) {
         b &= ~(1ull << BTN_R);
         if (pulse > 0) pulse--, b |= 1ull << BTN_R;
     }
+    {   // (runtime/hle/motion.c: where the game is steered by tilting)
+        extern void motion_tilt_stick(float x, float y);
+        motion_tilt_stick(lx / 32767.0f, ly / 32767.0f);
+    }
     static long stick_log = -2;  // (debug) LARECOMP_LOG_STICKS=<n>: the sticks the game gets, every n-th read
     if (stick_log == -2) stick_log = getenv("LARECOMP_LOG_STICKS") ? atol(getenv("LARECOMP_LOG_STICKS")) : 0;
     if (stick_log > 0 && sampling % stick_log == 0) LOG("[input] sticks %d %d  %d %d\n", lx, ly, rx, ry);

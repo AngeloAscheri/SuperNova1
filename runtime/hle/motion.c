@@ -37,6 +37,7 @@
 #include "../hle.h"
 #include "../platform.h"
 #include "../settings.h"
+#include "game.h"
 #include "wiimote.h"
 
 typedef struct {        // nn::hid::SixAxisSensorState
@@ -839,12 +840,74 @@ static bool sensor_on(void) { return g_settings.gyro && motion_available(); }
 // No gyro (or Gyro off), with the stick pointer on: the game sees a controller held level and still. Without any
 // sensor its pointer goes away again as soon as R has brought it up.
 static bool level_on(void) { return !sensor_on() && g_settings.stick_pointer; }
+// Where the game is steered by tilting the controller, the left stick does it instead (g_settings.stick_tilt). A star ball and a
+// ray get it as the numbers the tilt would have come to (rt_ball_tilt, rt_ray_tilt: tools/patches.py TILT); for Galaxy 2's
+// gliders (game.c game_tilts: by stage) the level controller is tilted - left and right to its sides, up and down its front.
+static _Atomic uint32_t tilt_bits[2];
+static _Atomic bool tilting;
+void motion_tilt_stick(float x, float y) {
+    uint32_t b[2];
+    memcpy(&b[0], &x, 4), memcpy(&b[1], &y, 4);
+    tilt_bits[0] = b[0], tilt_bits[1] = b[1];
+}
+bool motion_tilting(void) { return tilting; }  // (pointer.c: the pointer isn't the tilt's then)
+static bool tilt_on(void) {
+    const int what = game_tilts();
+    return tilting = what && (g_settings.stick_tilt == 1 || (g_settings.stick_tilt == 0 && !sensor_on()));
+}
+static bool tilt_stick(float v[2]) {
+    if (g_settings.stick_tilt == 2 || (g_settings.stick_tilt == 0 && sensor_on())) return false;
+    for (int i = 0; i < 2; i++) {
+        uint32_t b = tilt_bits[i];
+        memcpy(&v[i], &b, 4);
+    }
+    return true;
+}
+// SphereAccelSensorController::clacXY's results: how far to the side and ahead, as its sister for a stick has them
+void rt_ball_tilt(uint64_t px, uint64_t py) {
+    float v[2];
+    if (tilt_stick(v)) memcpy((void *)(uintptr_t)px, &v[0], 4), memcpy((void *)(uintptr_t)py, &v[1], 4);
+}
+// SurfRay::updateRotate's acceleration: x to the side, z -1 held flat
+void rt_ray_tilt(uint64_t accel) {
+    float v[2];
+    if (!tilt_stick(v)) return;
+    float a[3] = {v[0] * 0.75f, 0, -sqrtf(1 - v[0] * v[0] * 0.5625f)};
+    memcpy((void *)(uintptr_t)accel, a, sizeof a);
+}
+// The two's tutorials look at how the controller is held before they let go: held as they want it, and tilted by the stick
+void rt_ray_tutorial(uint64_t self) { rt_ray_tilt(self + 0x1c); }
+void rt_ball_tutorial(uint64_t accel) {  // (upright, leaning back 10 degrees: where the ball stands still)
+    float v[2];
+    if (!tilt_stick(v)) return;
+    const float back = 0.1745f - v[1] * 0.4f, side = v[0] * 0.4f;
+    float a[3] = {sinf(side), -cosf(side) * cosf(back), cosf(side) * sinf(back)};
+    memcpy((void *)(uintptr_t)accel, a, sizeof a);
+}
 static void level_state(SixAxisState *s) {
     static int64_t sampling;
-    const float sn = 0.01f, cs = 0.99995f;  // (a little tilt: exactly level, the game takes the sensor for missing)
-    const float dir[9] = {1, 0, 0, 0, cs, sn, 0, -sn, cs};
+    static float at[2];
+    float pitch = 0.01f, roll = 0;  // (a little tilt: exactly level, the game takes the sensor for missing)
+    if (tilting) {
+        static float base = -1000, range[2] = {32, 26};  // (degrees) (test) LARECOMP_TILT=<held at>,<sides>,<front>
+        if (base == -1000) {
+            base = 0;
+            if (getenv("LARECOMP_TILT")) sscanf(getenv("LARECOMP_TILT"), "%f,%f,%f", &base, &range[0], &range[1]);
+        }
+        for (int i = 0; i < 2; i++) {
+            float v;
+            uint32_t b = tilt_bits[i];
+            memcpy(&v, &b, 4);
+            at[i] += (v - at[i]) * 0.22f;  // (smoothly: a jerk is a shake, which spins)
+        }
+        roll = at[0] * range[0] * (float)M_PI / 180;
+        pitch += (base - at[1] * range[1]) * (float)M_PI / 180;
+    } else at[0] = at[1] = 0;
+    const float sp = sinf(pitch), cp = cosf(pitch), sr = sinf(roll), cr = cosf(roll);
+    // its axes in the world (rows: x to its right, y ahead, z up), turned nose up by pitch and right side down by roll
+    const float dir[9] = {cr, sr * sp, -sr * cp, 0, cp, sp, sr, -cr * sp, cr * cp};
     memcpy(s->dir, dir, sizeof dir);
-    s->accel[1] = -sn, s->accel[2] = -cs;
+    for (int i = 0; i < 3; i++) s->accel[i] = -dir[i * 3 + 2];  // (gravity along each)
     s->delta_time = 5000000;
     s->sampling = ++sampling;
     s->attributes = 1;
@@ -878,7 +941,7 @@ HLE_FUNC("_ZN2nn3hid21GetSixAxisSensorStateEPNS0_18SixAxisSensorStateERKNS0_19Si
     SixAxisState *s = (SixAxisState *)(uintptr_t)c->x[0];
     memset(s, 0, sizeof *s);
     s->dir[0] = s->dir[4] = s->dir[8] = 1;
-    if (level_on()) { level_state(s); return; }
+    if (tilt_on() || level_on()) { level_state(s); return; }
     if (!sensor_on()) return;  // (disconnected: attributes 0)
     if (wiimote_drives()) {
         extern uint64_t vk_frame_counter(void);
