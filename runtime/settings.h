@@ -18,7 +18,7 @@ extern const char *const g_language_names[N_LANGUAGES];  // for the menu
 
 typedef struct {
     // Picture
-    int aspect;            // ASPECT_*: as wide as the window, or 16:9 with bars
+    int aspect;            // ASPECT_*: the window's (4:3 to 32:9), or 16:9 with bars
     bool fullscreen;
     int res_mode;          // RES_*
     int res_lines;         // RES_FIXED: how many

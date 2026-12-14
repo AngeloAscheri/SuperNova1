@@ -47,9 +47,9 @@ typedef struct {
 typedef struct { VkDescriptorSetLayout layout; uint32_t n; bool movie; SetEntry e[]; } SetCopy;
 // Whether what's drawn with this set is a movie's picture: its planes are the only big one-channel textures there are
 bool tape_set_movie(const GuestSet *s);
-// A movie is 16:9 whatever the window: in the middle of a wider picture
+// A movie is 16:9 whatever the window: in the middle of a wider or a taller picture
 VkViewport tape_movie_view(VkViewport v);
-void tape_movie_sides(VkCommandBuffer cb, VkViewport all, VkViewport movie);  // black beside it (in its pass, in pixels)
+void tape_movie_sides(VkCommandBuffer cb, VkViewport all, VkViewport movie);  // black around it (in its pass, in pixels)
 typedef struct { Op *op; uint32_t n, cap; uint8_t *bytes; uint32_t used, room; } Tape;
 static inline const SetCopy *tape_set(const Tape *t, uint32_t at) { return at ? (const SetCopy *)(t->bytes + at) : NULL; }
 
