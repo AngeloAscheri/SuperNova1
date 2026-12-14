@@ -25,8 +25,7 @@ const char *g_save_dir = "user/save";  // (runtime/paths.c: the player's files i
 // ------------------------------------------------------------------ the base RomFS image
 // The game reads its data as one raw RomFS image. It's served from the player's romfs/ folder: the header and tables
 // laid out in memory (runtime/romfs_build.c), each file's bytes read from its own file, the gaps between files zeros -
-// no image file on disk, so the game data isn't kept twice (issues #11, #15: setup kept romfs/ and the romfs.bin built
-// from it, 6.8 GB each; as LAS Recomp has done since its Beta 5). A romfs.bin from an older version is used only when
+// no image file on disk, so the game data isn't kept twice. A romfs.bin from an older version is used only when
 // there's no folder.
 static RomfsLayout g_base;
 static bool g_base_open;
@@ -101,8 +100,7 @@ static void base_close(void) {
     g_base_open = false;
 }
 
-// A romfs folder short of the game's files: each one named in the log (issue #34: one 20 files short crashed as the
-// game started, in CPakFile::CheckLoaded, with nothing saying why)
+// A romfs folder short of the game's files: each one named in the log
 static void log_odd_file(void *ctx, const char *path, long long have, unsigned long long want) {
     int *n = ctx;
     if ((*n)++ >= 40) return;
@@ -205,10 +203,10 @@ static uint32_t romfs_hash(uint32_t parent, const char *name, uint32_t len) {
 
 static int path_cmp(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
-// Replacement game files: the emulator mods switched on (runtime/mods.c, Mods tab), the highest first. A mod's
+// Replacement game files: the mods switched on (runtime/mods.c), the highest first. A mod's
 // romfs/<path> is served in place of the game's file of that path (the file table patched, in a copy, to point past
 // the end of the image, where reads go to the mod's file), and its files the RomFS doesn't have are added to it, in
-// folders it has (LAS Recomp's randomizer seeds came this way). When two mods have a file, the higher one's is used.
+// folders it has. When two mods have a file, the higher one's is used.
 // Taken as the game opens its RomFS (rom_index): a change is used from the game's next start.
 #define OV_MODS MODS_MAX
 static char ov_root[OV_MODS][1100], ov_name[OV_MODS][256];
@@ -377,7 +375,7 @@ static void add_new_files(const uint64_t *h, const uint8_t *dmeta, uint64_t dsz,
 static void rom_index(void) {
     uint64_t h[10];
     if (base_pread(h, sizeof h, 0) != (ssize_t)sizeof h) return;
-    mods_scan();  // (the mods folder as it is now, the Mods tab's order and switches)
+    mods_scan();  // (the folders as they are now)
     ov_nroots = mods_romfs_roots(ov_root, ov_name, OV_MODS);
     memset(ov_rep, 0, sizeof ov_rep), memset(ov_add, 0, sizeof ov_add), memset(ov_cov, 0, sizeof ov_cov);
     // header: size, dir hash (off,size), dir meta (off,size), file hash (off,size), file meta (off,size), data off
@@ -435,7 +433,8 @@ static void rom_index(void) {
     if (ov_n) LOG("[fs] overlay: %d romfs files replaced\n", ov_n);
     if (ov_meta) { patches[npatches++] = (Patch){ov_meta_off, ov_meta_size, ov_meta}; }
     add_new_files(h, dmeta, dsz, fsz);
-    for (int k = 0; k < ov_nroots; k++) mods_note_romfs(ov_name[k], ov_rep[k], ov_add[k], ov_cov[k]);
+    for (int k = 0; k < ov_nroots; k++)
+        LOG("[mods] %s: %d game files replaced, %d added%s\n", ov_name[k], ov_rep[k], ov_add[k], ov_cov[k] ? " (some of its files are a higher mod's)" : "");
     qsort(rom_files, rom_nfiles, sizeof *rom_files, rom_cmp);
     free(dmeta);
     free(fmeta);
@@ -545,10 +544,10 @@ static Service *open_romfs_storage(void) {
 // crash or power loss mid-save leaves the last committed save, never a half-written one (the game writes the whole
 // save.bin, 140 KB, at every save). Reads see the working copy until then, as the Switch's do; the save folder's
 // listing never shows it. A copy left by a crash is dropped at the next mount: never committed, as on the Switch. The
-// SD card mount writes in place. As LAS Recomp's e56bb74 / 1c805c2 (the files closed when the game closes them -
-// Windows can't rename over a file that's still open).
+// SD card mount writes in place. The files are closed when the game closes them: Windows can't rename over
+// one that's still open.
 // A save that can't be staged or committed is logged ("[save] SAVE FAILED") and the game is told it worked: its SDK
-// aborts on a failed fs call (LAS Recomp 366d6a7), and the committed save stays as it was.
+// aborts on a failed fs call, and the committed save stays as it was.
 #define PENDING_MAX 16
 typedef struct {
     char root[1024];
@@ -926,8 +925,7 @@ static Service *open_host_fs(const char *sub) {
 
 // ------------------------------------------------------------------ the game's files, apart from the game's reads
 // A game file's bytes by its romfs path ("map/..."), from the romfs folder - through handles of their own: the game
-// may be reading at the same time, and its base image is opened only when it starts (runtime/nvn/vulkan/exec.c: the
-// shipped shader list, on the start screen). An older version's romfs.bin isn't read here.
+// may be reading at the same time, and its base image is opened only when it starts. An older version's romfs.bin isn't read here.
 typedef struct GameFiles { char dir[1100]; } GameFiles;
 
 GameFiles *game_files_open(void) {

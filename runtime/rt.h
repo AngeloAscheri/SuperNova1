@@ -18,7 +18,7 @@ void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 // The guest lives in a 29 GB window claimed at startup (see main.c); guest addresses must fit in 39 bits. macOS
 // reserves 0x2_0000_0000-0x70_0000_0000, so on a computer the window is at 0x70_0000_0000. Android: a phone with a
 // 39-bit address space (512 GB) has its system libraries mapped down from 0x80_0000_0000 through all of that before
-// the app starts (issue #20), so there it is at 0x10_0000_0000. The game code is generated for the window it runs in
+// the app starts, so there it is at 0x10_0000_0000. The game code is generated for the window it runs in
 // (the Makefile's GUEST_WINDOW, which matches this; runtime/gamelib.c refuses a library made for another).
 #ifndef GUEST_WINDOW
 #ifdef __ANDROID__
@@ -45,10 +45,8 @@ void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #define TLS_SIZE     0x0000100000ull
 #define HLE_HEAP     (GUEST_WINDOW + 0x92000000ull)   // guest-visible memory owned by host code
 #define HLE_HEAP_SIZE 0x000E000000ull
-// The heap window: guest RAM the GPU reaches (the renderer imports it, tracks its writes and addresses shader global
-// memory in it: runtime/nvn/vulkan/exec.c). It holds SetHeapSize's heap (its first HEAP_REGION_SIZE) and, above that,
-// the alias region: svcMapMemory targets and the SDK's virtual address memory (nn::os VammManager, which TTYD's
-// allocator runs on: address regions reserved there, their pages backed with MapPhysicalMemory - runtime/kernel.c),
+// The heap window. It holds SetHeapSize's heap (its first HEAP_REGION_SIZE) and, above that,
+// the alias region: svcMapMemory targets and the SDK's virtual address memory (nn::os VammManager: address regions reserved there, their pages backed with MapPhysicalMemory - runtime/kernel.c),
 // where the game's memory pools then are.
 #define HEAP_BASE    (GUEST_WINDOW + 0x240000000ull)
 #define HEAP_MAX     0x0400000000ull   // 16 GB

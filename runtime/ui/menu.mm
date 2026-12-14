@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <atomic>
 
@@ -12,8 +13,11 @@ extern "C" {
 #include "../hle/game.h"
 #include "../input_bind.h"
 #include "../log.h"
+#include "../mods.h"
+#include "../paths.h"
 #include "../platform.h"
 #include "../rt.h"
+#include "../saveimport.h"
 #include "../settings.h"
 #include "menu.h"
 bool menu_is_open(void);
@@ -198,7 +202,98 @@ static Page game_page(bool in_game) {
     }
     return p;
 }
-std::vector<Page> settings_pages(bool in_game) { return {video(in_game), controls(in_game), buttons(in_game), sound(in_game), game_page(in_game)}; }
+// What the player brings along: saves from an emulator or a Switch, and mods. Only before a game runs (the start screen)
+static const char *const game_names[2] = {"Super Mario Galaxy", "Super Mario Galaxy 2"};
+static std::vector<FoundSave> found;
+static std::string files_note, armed;       // what an import said; the save whose OK has to be pressed again
+static std::atomic<int> picked_for{-1};     // a folder was chosen, for this game (the dialog's own thread)
+static std::string picked;
+static void look_for_files(void) {
+    static FoundSave some[24];
+    found.clear();
+    for (int g = 0; g < 2; g++)
+        for (int i = 0, n = saves_find(g, some, 24); i < n; i++) found.push_back(some[i]);
+    mods_scan();
+}
+static struct { void (*done)(void *, const char *); void *what_for; } choosing;
+static void SDLCALL on_choice(void *, const char *const *list, int) {
+    if (list && list[0]) choosing.done(choosing.what_for, list[0]);
+}
+void choose_folder(void (*done)(void *, const char *), void *what_for) {
+    choosing = {done, what_for};
+    if (SDL_getenv("LARECOMP_HIDDEN")) LOG("[ui] a folder would be chosen here\n");
+    else SDL_ShowOpenFolderDialog(on_choice, NULL, ui_window(), NULL, false);
+}
+void open_link(const char *url) {
+    if (SDL_getenv("LARECOMP_HIDDEN")) LOG("[ui] would open %s\n", url);
+    else SDL_OpenURL(url);
+}
+static void on_folder(void *g, const char *path) { picked = path, picked_for = (int)(intptr_t)g; }
+static void import(const FoundSave &s) {
+    char backup[1200], msg[400];
+    const bool ok = saves_import(&s, backup, sizeof backup, msg, sizeof msg);
+    files_note = std::string(game_names[s.game]) + ": " + msg + (ok && backup[0] ? " Yours is kept, as a backup in the list." : "");
+    armed.clear();
+    look_for_files();
+}
+static Page files(void) {
+    static bool looked;
+    if (!looked) looked = true, look_for_files();
+    if (picked_for >= 0) {
+        FoundSave s;
+        const int g = picked_for.exchange(-1);
+        if (saves_from_folder(g, picked.c_str(), &s)) import(s);
+        else files_note = std::string(game_names[g]) + ": there's no save of it in that folder (MarioGalaxy/GameData.bin).";
+    }
+    Page p;
+    p.name = "Files";
+    p.rows.push_back(heading("Bring a save over"));
+    for (const FoundSave &s : found) {
+        Row r;
+        char when[40];
+        const time_t t = (time_t)s.mtime;
+        strftime(when, sizeof when, "%b %d, %Y", localtime(&t));
+        r.id = s.dir;
+        r.name = std::string(game_names[s.game]) + ", " + (strcmp(s.from, "Backup") ? std::string("from ") + s.from : std::string("your earlier save")) +
+                 (s.user[0] ? std::string(" (") + s.user + ")" : "");
+        r.help = !files_note.empty() ? files_note : "Copies this save into NovaRecomp. The one you have now is kept as a backup.";
+        r.value = [s, w = std::string(when)] { return armed == s.dir ? std::string("OK again: use it") : w; };
+        r.choose = [s] { if (armed == s.dir) import(s); else armed = s.dir, files_note.clear(); };
+        p.rows.push_back(r);
+    }
+    for (int g = 0; g < 2; g++)
+        p.rows.push_back(action((std::string(game_names[g]) + ", from a folder").c_str(),
+                                !files_note.empty() ? files_note.c_str() : "A backup's folder, or a portable emulator's. The save you have now is kept as a backup.",
+                                [g] { files_note.clear(); choose_folder(on_folder, (void *)(intptr_t)g); }));
+    const int n = mods_count();
+    for (int g = 0, shown = 0; g < 2; g++)
+        for (int i = 0; i < n; i++) {
+            ModInfo m;
+            if (!mods_info(i, &m) || m.game != g) continue;
+            if (!shown++) p.rows.push_back(heading("Mods"));
+            Row r;
+            r.id = std::string("mod ") + (g ? "2 " : "1 "), r.name = std::string(m.name) + (g ? "  (Galaxy 2)" : "  (Galaxy)");
+            r.help = num(m.files, " game files. OK: on or off. Left and right: up and down in the list; where two have the same file, the upper one's is used.");
+            r.value = [m] { return std::string(m.on ? "On" : "Off"); };
+            r.choose = [i, m] { mods_set_on(i, !m.on), changed(); };
+            r.step = [i](int d) { mods_move(i, d), changed(); };
+            p.rows.push_back(r);
+        }
+    if (!n) p.rows.push_back(heading("Mods"));
+    p.rows.push_back(action("Open the mods folder", "A mod's folder goes into smg1 (Super Mario Galaxy) or smg2 (Super Mario Galaxy 2), with its romfs folder in it.", [] {
+        std::string at = "file://";
+        if (rt_data_root()[0] != '/') at += '/';
+        for (const char *c = rt_data_root(); *c; c++) at += *c == '\\' ? std::string("/") : *c == ' ' ? std::string("%20") : std::string(1, *c);
+        open_link((at + "/mods").c_str());
+    }));
+    p.rows.push_back(action("Look again", "For new saves and mods.", [] { files_note.clear(), look_for_files(); }));
+    return p;
+}
+std::vector<Page> settings_pages(bool in_game) {
+    std::vector<Page> p = {video(in_game), controls(in_game), buttons(in_game), sound(in_game), game_page(in_game)};
+    if (!in_game) p.push_back(files());
+    return p;
+}
 
 static int tab;
 bool settings_draw(Box b, bool in_game) {

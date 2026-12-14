@@ -287,8 +287,7 @@ static PlatProc start_compile(const Tools *t, const Unit *u) {
     add_cflags(&a, t);
     // No debug info: zig cc adds it by default (CodeView on Windows, DWARF elsewhere), a sixth of each compile's time
     // and three quarters of its object, all of it dropped or unused (the link keeps none; crash reports name game
-    // functions from their own table: runtime/dispatch.c). The machine code is the same (in
-    // PrimeRecomp, 2026-12-10: all but one function of 145,000 - debug info nudges clang's register choices).
+    // functions from their own table: runtime/dispatch.c). The machine code is the same.
     add(&a, "-g0");
     char inc[1200];
     snprintf(inc, sizeof inc, "-I%s", t->inc);

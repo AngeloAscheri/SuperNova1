@@ -18,7 +18,7 @@ make PLATFORM=android NDK="$NDK" -j"${JOBS:-$(getconf _NPROCESSORS_ONLN)}" build
 J=$A/jniLibs/arm64-v8a
 rm -rf "$A/jniLibs" && mkdir -p "$J"
 for l in "$A"/deps/lib/libSDL3.so "$A"/deps/lib/libavutil.so "$A"/deps/lib/libavcodec.so "$A"/deps/lib/libavformat.so \
-         "$A"/deps/lib/libswscale.so "$A"/deps/lib/libshaderc_shared.so "$A"/build/libmain.so \
+         "$A"/deps/lib/libshaderc_shared.so "$A"/build/libmain.so \
          "$NDK/toolchains/llvm/prebuilt/$HOST/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"; do
     "$TC/llvm-strip" --strip-unneeded -o "$J/$(basename "$l")" "$l"
 done

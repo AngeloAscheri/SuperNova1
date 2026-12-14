@@ -894,7 +894,7 @@ void log_start_lines(const char *how) {
     snprintf(probe, sizeof probe, "%s/../Makefile", dir);
     bool source = have_dir && file_exists(probe);
 #if defined(__linux__) && !defined(__ANDROID__)
-    // an AppImage: its own folder, not the read-only mount it runs from (/tmp/.mount_*, which says "FUSE": OrigamiRecomp issue #3)
+    // an AppImage: its own folder, not the read-only mount it runs from (/tmp/.mount_*)
     const char *ai = getenv("APPIMAGE"), *ai_slash = ai ? strrchr(ai, '/') : NULL;
     if (ai_slash && ai_slash > ai) snprintf(dir, sizeof dir, "%.*s", (int)(ai_slash - ai), ai), have_dir = true;
 #endif
@@ -920,7 +920,6 @@ void log_start_lines(const char *how) {
             rl ? ", through RecompLauncher" : "", rl && rlv ? " " : "", rl && rlv ? rlv : "");
     {   // the test switches and driver variables this start was given (LARECOMP_*, Mesa's RADV_* / ACO_* / MESA_*,
         // AMD's, the Vulkan loader's VK_*, NVIDIA's __GL_*): which test a log is from, and what the driver was told
-        // (issue #2: three logs of three tests, none saying which)
 #ifdef _WIN32
         char **env = _environ;
 #else
@@ -977,7 +976,7 @@ void log_start_lines(const char *how) {
 // ---------------------------------------------------------------- GPU memory
 // (Linux, amdgpu) VRAM and GTT in use, from the card's sysfs files. GTT is the GPU's share of system memory (8 GB on
 // a Steam Deck, whose 1 GB of VRAM leaves textures there too): running out of it ends in "Not enough memory for
-// command submission" (OrigamiRecomp issue #3), which only the kernel's log said before.
+// command submission", which only the kernel's log said before.
 static unsigned g_gpu_vendor, g_gpu_device;
 void log_gpu_pci(unsigned vendor, unsigned device) { g_gpu_vendor = vendor, g_gpu_device = device; }
 static const char *(*g_gpu_mem_fn)(void);
@@ -1026,7 +1025,7 @@ const char *log_gpu_memory(void) {
 
 // ---------------------------------------------------------------- [perf]
 // Every 30 s of presented frames: the frame rate, the average and worst time between frames, how many took over
-// 25 ms and over 100 ms, and memory. (The presenter's thread: runtime/nvn/vulkan/device.c, each frame.)
+// 25 ms and over 100 ms, and memory. (The presenter's thread: runtime/vk/device.c, each frame.)
 void log_frame_presented(void) {
     static double last, since, worst, sum;
     static unsigned frames, over25, over100;

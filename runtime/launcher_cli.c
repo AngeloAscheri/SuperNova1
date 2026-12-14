@@ -36,7 +36,6 @@ int app_cli_parse(int argc, char **argv, AppLaunchOptions *o) {
         char *dest = NULL;
         if (!strcmp(a, "--prepare")) o->prepare = true;
         else if (!strcmp(a, "--play")) o->play = true;
-        else if (!strcmp(a, "--preload-shaders")) o->preload = true;
         else if (!strcmp(a, "--help") || !strcmp(a, "-h")) o->help = true;
         else {
             static const char *const names[] = {"--game", "--data-root", "--done"};
@@ -57,7 +56,7 @@ int app_cli_parse(int argc, char **argv, AppLaunchOptions *o) {
         }
     }
     if (o->help) return 0;
-    if ((o->prepare && (!o->game[0] || o->play || o->preload || o->root[0])) ||
+    if ((o->prepare && (!o->game[0] || o->play || o->root[0])) ||
         (!o->prepare && o->game[0])) {
         fprintf(stderr, "Use --prepare --game=<folder>.\n");
         return 2;
@@ -66,9 +65,9 @@ int app_cli_parse(int argc, char **argv, AppLaunchOptions *o) {
         fprintf(stderr, "--done goes with --prepare or --play.\n");
         return 2;
     }
-    struct stat st;  // (a folder with the extracted exefs / romfs, or a .nup package: runtime/nup.c)
-    if (o->game[0] && (stat(o->game, &st) || !(S_ISDIR(st.st_mode) || S_ISREG(st.st_mode)))) {
-        fprintf(stderr, "The selected game folder or package is unavailable.\n");
+    struct stat st;  // (a folder with the extracted exefs and romfs)
+    if (o->game[0] && (stat(o->game, &st) || !S_ISDIR(st.st_mode))) {
+        fprintf(stderr, "The game's folder can't be found.\n");
         return 2;
     }
     return 0;
@@ -94,18 +93,17 @@ bool app_cli_mark_done(const char *path, bool ready, const char *version) {
     }
     FILE *f = fopen(path, "wb");
     if (!f) return false;
-    bool ok = fprintf(f, "NovaRecomp %s: Paper Mario: The Thousand-Year Door is set up.\n", version ? version : "") > 0;
+    bool ok = fprintf(f, "NovaRecomp %s: the game is set up.\n", version ? version : "") > 0;
     return fclose(f) == 0 && ok;
 }
 
 void app_cli_help(void) {
     puts("NovaRecomp\n"
-         "  --prepare --game=<folder or .nup>\n"
-         "      Set up Paper Mario: The Thousand-Year Door v1.0.1 from its extracted exefs and romfs folders, or its .nup\n"
-         "      package, without a window; exit 0 when ready. Prints progress <0..1> <message>. Details:\n"
+         "  --prepare --game=<folder>\n"
+         "      Set up Super Mario Galaxy or Super Mario Galaxy 2 (v1.2.0) from its extracted exefs and romfs\n"
+         "      folders, without a window; exit 0 when ready. Prints progress <0..1> <message>. Details:\n"
          "      novarecomp-setup.log in the data folder.\n"
          "  --play               Start the prepared game directly.\n"
-         "  --preload-shaders    Preload shaders, then play.\n"
          "  --data-root=<path>    Use this data folder for setup, settings and saves.\n"
          "  --done=<file>        With --prepare: write this file once the game is ready. With --play: remove it\n"
          "                       when the game isn't set up any more (a launcher's sign to set it up again).\n"

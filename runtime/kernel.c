@@ -96,8 +96,7 @@ static void deadline(struct timespec *ts, int64_t timeout_ns) {
 
 // Sleep on the current thread's condition. Returns false on timeout. Caller holds g_klock.
 static pthread_cond_t g_nothread_cond = PTHREAD_COND_INITIALIZER;
-// Time this thread spent blocked in the kernel (waits, sleeps): idle, not work. Frame pacing (exec.c vk_pace_frame)
-// takes the presenting thread's: a frame's busy time is its period minus this.
+// Time this thread spent blocked in the kernel (waits, sleeps): idle, not work (the log's [perf] lines).
 __thread uint64_t g_blocked_ns;
 
 static bool kwait(int64_t timeout_ns, const struct timespec *ts) {
@@ -118,7 +117,7 @@ static uint64_t heap_size;
 static uint64_t tls_next = TLS_BASE;
 // The main.npdm's system resource size (META +0x14): kernel memory of the process's own for its page tables. Not
 // zero turns on the SDK's virtual address memory (nn::os VammManager: address regions in the alias region, their
-// pages mapped as used with MapPhysicalMemory) - TTYD's StandardAllocator aborts without it. Set by runtime/main.c.
+// pages mapped as used with MapPhysicalMemory). Set by runtime/main.c.
 uint64_t g_system_resource_size;
 
 // Physical memory mapped into the alias region (MapPhysicalMemory / UnmapPhysicalMemory: the SDK's virtual address
@@ -491,7 +490,7 @@ static uint32_t svc_wait_process_wide_key(uint64_t mutex, uint64_t key, uint32_t
     // Timed out: returns without the mutex, as Horizon does - the SDK takes it again itself (nn::os TimedWait calls
     // the critical section's Enter on 0xEA01, as libnx's condvarWaitTimeout locks it). Taking it here as well left
     // the thread holding it when Enter ran: Enter found its own handle in the lock word and ArbitrateLock waited on
-    // itself forever (LAS Recomp 8a8f74f, a controller thread's timer wait there).
+    // itself forever.
     uint32_t r = block_current(timeout);
     pthread_mutex_unlock(&g_klock);
     return r;
@@ -567,8 +566,7 @@ static int arbiter_wake(uint64_t addr, int32_t count) {  // (the most urgent wai
 }
 
 // The word at addr from `expected` to `desired` if it still holds `expected`, in one compare-and-swap: user space
-// may change it any time. (A read, then a store of the new value, lost such changes: Metroid Prime Remastered
-// signals with "modify by waiting count if equal" thousands of times a minute.)
+// may change it any time. (A read, then a store of the new value, would lose such changes.)
 static bool arbiter_update(uint64_t addr, int32_t expected, int32_t desired) {
     uint32_t e = (uint32_t)expected;
     return __atomic_compare_exchange_n(u32p(addr), &e, (uint32_t)desired, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
@@ -1006,13 +1004,11 @@ static void dump_threads_(bool running_only) {
 }
 static void dump_threads(void) { dump_threads_(false); }
 
-// Short stalls (on by default; LARECOMP_SHORT_STALL_MS=<ms>, 0 = off; 300): a frame that takes that long - the game
-// stopping for half a second, its sound running dry, each time Samus was frozen (a player's report, 2026-11-13) -
-// logs the guest threads that are running then (not waiting): what the game was doing. 16 times a session at most.
+// Short stalls (on by default; LARECOMP_SHORT_STALL_MS=<ms>, 0 = off; 300): a frame that takes that long - the
+// game standing still - logs the guest threads that are running then (not waiting): what the game was doing. 16 times a session at most.
 static void *short_stall_watch(void *arg) {
     uint64_t lim = (uint64_t)(*(double *)arg * 1e6);
     extern uint64_t renderer_present_count(void);
-    extern bool g_debug_frame;
     extern _Atomic uint64_t g_audio_ticks;  // (runtime/services/audio.c: its renderer thread's frames)
     uint64_t last = renderer_present_count(), since = plat_now_ns(), audio0 = 0;
     bool dumped = false;
@@ -1020,7 +1016,7 @@ static void *short_stall_watch(void *arg) {
     while (left > 0) {
         plat_sleep_until_ns(plat_now_ns() + 25000000ull);
         uint64_t n = renderer_present_count(), now = plat_now_ns();
-        if (n != last || g_debug_frame) {
+        if (n != last) {
             if (dumped)  // (5 ms frames: a sound that kept playing made about one per 5 ms)
                 LOG("[stall] frame %llu came after %.0f ms; the sound made %llu frames meanwhile\n", (unsigned long long)n,
                     (now - since) / 1e6, (unsigned long long)(g_audio_ticks - audio0));
@@ -1053,8 +1049,7 @@ static void *stall_watch(void *arg) {
     for (;;) {
         plat_sleep_until_ns(plat_now_ns() + 1000000000ull);
         uint64_t n = renderer_present_count(), now = plat_now_ns();
-        extern bool g_debug_frame;  // (a debug frame, saving its passes, takes longer)
-        if (n != last || g_debug_frame) { last = n; since = now; dumped = false; continue; }
+        if (n != last) { last = n; since = now; dumped = false; continue; }
         if (!dumped && last > 0 && now - since > (uint64_t)(secs * 1e9)) {
             LOG("[hang] no frame presented for %.0f s (frame %llu): guest threads\n", secs, (unsigned long long)last);
             dump_threads();

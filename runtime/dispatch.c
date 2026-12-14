@@ -228,8 +228,8 @@ static const char *host_sym(uint64_t pc, uint64_t *offset) {
     return s ? s : plat_symbol(pc, offset);
 }
 
-// Why the program stops, once more as the report's last line: RecompLauncher's bug report carries only the log's end,
-// and issue #11's began below the "FATAL: " or "*** exception" line at the report's top.
+// Why the program stops, once more as the report's last line: RecompLauncher's bug report carries only the log's
+// end, which can begin below the "FATAL: " or "*** exception" line at the report's top.
 static char crash_why[400];  // (rt_fault_report's; a FATAL's is the log's last "FATAL: " line)
 static void crash_why_line(void) {
     const char *why = crash_why[0] ? crash_why : log_last_fatal();
@@ -273,9 +273,8 @@ void rt_fatal_trace(void) {
             fp = next;
         }
     }
-    extern void playlog_crash_note(void);  // (runtime/hle/playlog.c: where Samus was)
-    playlog_crash_note();
-    extern void vk_crash_note(void);  // (runtime/nvn/vulkan/exec.c: the draw or dispatch being recorded)
+    extern void game_crash_note(void), vk_crash_note(void);  // (runtime/hle/game.c: where the player is; runtime/vk/guest.c)
+    game_crash_note();
     vk_crash_note();
     crash_why_line();
     uint64_t t = plat_now_ns();

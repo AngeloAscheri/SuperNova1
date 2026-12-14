@@ -46,7 +46,6 @@ GENPY    := gen.py
 ifneq ($(GUEST_WINDOW),0x7000000000)
 WINDOWFLAG := -DGUEST_WINDOW=$(GUEST_WINDOW)ull
 # (gen.py's patches are keyed by their addresses in the computers' window: it moves them)
-GENPY    := gen_window.py
 endif
 
 # B: build dir. MACOS_MIN: oldest macOS to run on (default: this one). DEPS: prefix with SDL3 / FFmpeg / the Vulkan
@@ -87,7 +86,7 @@ FFMPEG   := $(or $(DEPS),/opt/homebrew/opt/ffmpeg)
 EXE      := $(B)/novarecomp
 DEPINC   := -I$(SDL)/include -I$(FFMPEG)/include
 LDFLAGS  := $(addprefix -L,$(sort $(SDL)/lib $(FFMPEG)/lib)) $(addprefix -Wl$(comma)-rpath$(comma),$(sort $(SDL)/lib $(FFMPEG)/lib)) \
-            -lSDL3 -lavformat -lavcodec -lavutil -lswscale
+            -lSDL3 -lavformat -lavcodec -lavutil
 # the Vulkan renderer, as on Windows and Linux, on MoltenVK (Vulkan on Metal) through the Vulkan loader; shaderc
 # compiles our own shaders (runtime/vk)
 VULKAN   := $(or $(DEPS),/opt/homebrew)
@@ -118,7 +117,7 @@ OSFLAGS  := -Wno-format -Wno-nullability-completeness  # (%llx for uint64_t: uns
 # (--no-undefined: a missing symbol fails here, not as a dlopen error on the device. Vulkan: the API 33 stub, the
 # first with the 1.3 functions the renderer calls - the manifest requires Vulkan 1.3, which only Android 13+ reports)
 LDFLAGS  := -shared -fuse-ld=lld -Wl,-soname,libmain.so -Wl,--no-undefined -Lbuild/android/deps/lib -lSDL3 -lavformat -lavcodec -lavutil \
-            -lswscale -lshaderc_shared -llog -landroid -lm -ldl \
+            -lshaderc_shared -llog -landroid -lm -ldl \
             $(NDK)/toolchains/llvm/prebuilt/$(NDKHOST)/sysroot/usr/lib/aarch64-linux-android/33/libvulkan.so
 BACKEND_SRC := $(wildcard runtime/vk/*.c) $(wildcard runtime/vk/*.cpp)
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
@@ -137,7 +136,7 @@ GENFLAGS += $(GENARCH) -fPIC
 OSFLAGS  := -Wno-format  # (%llx for uint64_t, which is unsigned long here: the same size)
 SHADERC  ?= -lshaderc  # (Debian / Ubuntu's libshaderc.so; a shaderc built from source: -lshaderc_shared)
 # -rdynamic: crash backtraces name host functions (runtime/platform/linux.c)
-LDFLAGS  := -fuse-ld=lld -rdynamic $(if $(DEPS),-L$(DEPS)/lib) -lSDL3 -lavformat -lavcodec -lavutil -lswscale \
+LDFLAGS  := -fuse-ld=lld -rdynamic $(if $(DEPS),-L$(DEPS)/lib) -lSDL3 -lavformat -lavcodec -lavutil \
             -lvulkan $(SHADERC) -lpthread -ldl -lm
 BACKEND_SRC := $(wildcard runtime/vk/*.c) $(wildcard runtime/vk/*.cpp)
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
@@ -152,7 +151,7 @@ DEPINC   := $(if $(DEPS),-I$(DEPS)/include)
 OSFLAGS  := -D_FILE_OFFSET_BITS=64 -D_POSIX_THREAD_SAFE_FUNCTIONS -D_CRT_RAND_S -DWIN32_LEAN_AND_MEAN -DNOMINMAX
 GENARCH  ?= -march=x86-64-v3  # AVX2 + FMA for the lifted FP/SIMD code (simd.h); x86-64-v2 at setup without them
 GENFLAGS += -D_FILE_OFFSET_BITS=64 $(GENARCH)
-LDFLAGS  := -fuse-ld=lld -Wl,--stack,16777216 $(if $(DEPS),-L$(DEPS)/lib) -lSDL3 -lavformat -lavcodec -lavutil -lswscale \
+LDFLAGS  := -fuse-ld=lld -Wl,--stack,16777216 $(if $(DEPS),-L$(DEPS)/lib) -lSDL3 -lavformat -lavcodec -lavutil \
             -lwinmm -lole32 -lshell32 -lcomdlg32 -luuid -lshaderc_shared -lcfgmgr32 -lws2_32 -liphlpapi \
             -Wl$(comma)--subsystem$(comma)windows  # no console window, the dev build too (started from Steam it opened one
                                                    # beside the game); the log is the session's file, stderr where redirected
@@ -179,7 +178,6 @@ GAMELIB_SRCS := tools/gen.py tools/lifter.py tools/analyze.py tools/nso.py tools
                 runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h
 ifneq ($(WINDOWFLAG),)
 # (another guest window: libraries for different windows get different ids)
-GAMELIB_SRCS += tools/gen_window.py
 GENFLAGS += $(WINDOWFLAG)
 endif
 GAMELIB_ID := $(shell (cat $(GAMELIB_SRCS); echo '$(GENFLAGS)') | (shasum -a 256 2>/dev/null || sha256sum) | cut -c1-16)

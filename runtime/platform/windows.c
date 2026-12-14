@@ -43,31 +43,13 @@ static LONG CALLBACK vectored_handler(EXCEPTION_POINTERS *ep) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
-// The window keeps write tracking (MEM_WRITE_WATCH: the Vulkan renderer's vertex / index cache re-copies only pages the
-// CPU wrote, runtime/nvn/vulkan/exec.c). Without it (refused): no tracking, the renderer reads guest memory in place.
-// (debug) LARECOMP_NO_WRITE_WATCH=1: none, as on Linux / macOS.
-static bool g_write_watch;
-
 bool plat_reserve_guest(uint64_t lo, uint64_t hi) {
-    void *p = getenv("LARECOMP_NO_WRITE_WATCH") ? NULL
-            : VirtualAlloc((void *)(uintptr_t)lo, hi - lo, MEM_RESERVE | MEM_WRITE_WATCH, PAGE_READWRITE);
-    if (p == (void *)(uintptr_t)lo) g_write_watch = true;
-    else p = VirtualAlloc((void *)(uintptr_t)lo, hi - lo, MEM_RESERVE, PAGE_READWRITE);
+    void *p = VirtualAlloc((void *)(uintptr_t)lo, hi - lo, MEM_RESERVE, PAGE_READWRITE);
     if (p != (void *)(uintptr_t)lo) return false;
     g_lo = lo;
     g_hi = hi;
     AddVectoredExceptionHandler(1, vectored_handler);
     return true;
-}
-
-int plat_written_pages(uint64_t addr, uint64_t size, uint64_t *pages, int max, uint64_t *page) {
-    if (!g_write_watch || addr < g_lo || addr + size > g_hi || max <= 0) return -1;
-    ULONG_PTR n = (ULONG_PTR)max;
-    DWORD gran = 4096;
-    if (GetWriteWatch(WRITE_WATCH_FLAG_RESET, (void *)(uintptr_t)addr, (SIZE_T)size, (PVOID *)pages, &n, &gran) != 0) return -1;
-    *page = gran;
-    if (n >= (ULONG_PTR)max) ResetWriteWatch((void *)(uintptr_t)addr, (SIZE_T)size);  // (more than fit: caller takes all)
-    return (int)n;
 }
 
 void plat_commit(uint64_t addr, uint64_t size) {
@@ -86,10 +68,6 @@ void plat_mem_describe(uint64_t addr, char *buf, size_t n) {
              (unsigned long)mi.Protect, (unsigned long long)(uintptr_t)mi.BaseAddress, (unsigned long long)mi.RegionSize,
              (unsigned long long)(uintptr_t)mi.AllocationBase);
 }
-
-bool plat_guest_shared(uint64_t lo, uint64_t hi) { (void)lo; (void)hi; return false; }  // (Linux only)
-int plat_guest_dmabuf(uint64_t addr, uint64_t size) { (void)addr; (void)size; return -1; }
-void plat_guest_untrack(void) {}
 
 int plat_protect(uint64_t addr, uint64_t size, int prot) {
     DWORD p = prot == PLAT_PROT_NONE ? PAGE_NOACCESS : prot == PLAT_PROT_READ ? PAGE_READONLY : PAGE_READWRITE, old;
@@ -157,7 +135,7 @@ void plat_thread_realtime(uint64_t period_ns) {
 
 void plat_thread_background(void) { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
 
-// ---- performance cores (hybrid CPUs: P-cores + E-cores), as LAS Recomp's f7731d3
+// ---- performance cores (hybrid CPUs: P-cores + E-cores)
 // Windows may run the game's update, graphics and vsync threads on efficiency cores, where they run far slower
 // (another Switch recomp measured 40%). Each of those threads opts out of power throttling (EcoQoS) and, on a hybrid
 // CPU, selects the CPU sets of the faster cores (EfficiencyClass above the lowest). Selected CPU sets are a soft
@@ -277,7 +255,7 @@ static void log_to_file(void) {
 }
 
 // The recompiled game code is built for x86-64-v3 (Makefile GENARCH: AVX2, FMA, BMI2), or for x86-64-v2 on a CPU
-// without those (runtime/gamebuild.c gamebuild_x86_level, issue #28): say so instead of crashing with an illegal
+// without those (runtime/gamebuild.c gamebuild_x86_level): say so instead of crashing with an illegal
 // instruction on a CPU older still.
 static void require_cpu(void) {
     __builtin_cpu_init();
@@ -310,8 +288,7 @@ void plat_fatal_notice(void) {
             char *end = strchr(line, '\n');
             if (end) *end = 0;
             snprintf(text, sizeof text, "NovaRecomp stopped because of an error:\n\n%.600s", line);
-            // (issue #50: a GPU reset mid-game said "needs Vulkan 1.3" to a player with a Vulkan 1.4 driver - the
-            // driver advice is for the start, when no Vulkan 1.3 device or instance could be made)
+            // (the driver advice is for the start, when no Vulkan device or instance could be made)
             size_t l = strlen(text);
             if (strstr(line, "device lost") || strstr(line, "DEVICE_LOST"))
                 snprintf(text + l, sizeof text - l, "\n\nThe graphics driver stopped the game's GPU work and reset the "
@@ -332,7 +309,7 @@ void plat_fatal_notice(void) {
 // Lock held 5 s (Toggle Keys) - stop the game with a question box: Shift is a binding (Left Shift locks on in the
 // Keyboard only layout). As Microsoft advises for games ("Disabling Shortcut Keys in Games"): while NovaRecomp runs the
 // shortcuts are off, unless the feature itself is on (then they're left alone), and they're put back as it ends. For
-// this session only, not the user's profile (no SPIF_UPDATEINIFILE: a crash leaves them off until Windows signs out).
+// this session only, not the Windows profile (no SPIF_UPDATEINIFILE: a crash leaves them off until Windows signs out).
 // A process this one starts in its place (plat_exec) gets the flags as they were through NOVA_ACCESS_KEYS.
 static STICKYKEYS g_sticky = {sizeof g_sticky};
 static TOGGLEKEYS g_toggle = {sizeof g_toggle};
@@ -542,10 +519,8 @@ static ssize_t prw(int fd, void *buf, size_t n, off_t off, bool write) {
             DWORD err = GetLastError();
             if (err == ERROR_HANDLE_EOF) break;
             // a guest buffer whose pages the guest hasn't touched yet: the OS refuses it (ERROR_NOACCESS, 998) where the
-            // guest's own access would have faulted them in - committed, then again. A mod's files were read into such
-            // a buffer, the read failed, and the battle text of a mod's message file came out blank (issue #10; OrigamiRecomp #2). Up to 3 times: once, while
-            // the renderer committed its 4 GB shader window of the heap on another thread, one failed after its
-            // commit (exec.c's import) - a moment's wait when nothing was left to commit.
+            // guest's own access would have faulted them in - committed, then again. Up to 3 times, with a moment's
+            // wait when nothing was left to commit (another thread did).
             uint64_t b = (uint64_t)(uintptr_t)buf + done;
             if (err == ERROR_NOACCESS && tries < 3 && b < g_hi && b + chunk > g_lo) {
                 tries++;

@@ -1,7 +1,7 @@
 // movie:: (nnMedia) implemented with FFmpeg: an Android MediaExtractor/MediaCodec-style API.
 // The game owns the objects (vtable at +0); we keep host state at +8.
 //
-// Extractor slots: 2 SetDataSource(const char *path), 3 SetDataSource(const void *data, int size) (TTYD's movies),
+// Extractor slots: 2 SetDataSource(const char *path), 3 SetDataSource(const void *data, int size),
 //   4 GetTrackCount(int*), 5 GetTrackConfiguration(int, MediaData*), 6 SelectTrack(int),
 //   9 GetSampleTrackIndex(size_t*), 10 Read(Buffer*), 11 Advance(), 12 GetSampleTime(int64*),
 //   15 SetDataSource(DataSource*, const char* path).
@@ -14,7 +14,6 @@
 #include <libavformat/avformat.h>
 #include <libavutil/time.h>
 #include <libavutil/imgutils.h>
-#include <libswscale/swscale.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -178,12 +177,11 @@ typedef struct {
     uint64_t selected;  // bitmask of streams
     AVPacket *pkt;
     bool have_pkt, eof;
-    // a source read through the game's movie::ClientStreamReader (Metroid Prime Remastered: movies in .pak files)
+    // a source read through the game's movie::ClientStreamReader
     uint64_t reader, handle;  // the guest reader object, its open handle
     int64_t pos, size;
     AVIOContext *avio;
     uint8_t *bounce;  // reads land here first: guest-visible memory (see gs_read)
-    const uint8_t *mem;  // a source in the game's memory (TTYD: SetDataSource(const void *, int) - ex_set_memory_source)
 } Extractor;
 
 static void ex_fill(Extractor *e) {
@@ -242,7 +240,7 @@ static void ex_get_track_config(Cpu *c) {
         if (nlog++ < 8) LOG("[movie] video track %dx%d, %d/%d fps\n", p->width, p->height, s->avg_frame_rate.num, s->avg_frame_rate.den);
     } else {
         md_set_str(m, "mime", p->codec_id == AV_CODEC_ID_VORBIS ? "audio/vorbis" :
-                              p->codec_id == AV_CODEC_ID_OPUS ? "audio/opus" : "audio/mp4a-latm");  // (TTYD: Opus)
+                              p->codec_id == AV_CODEC_ID_OPUS ? "audio/opus" : "audio/mp4a-latm");
         md_set_int(m, "sample-rate", p->sample_rate);
         md_set_int(m, "channel-count", p->ch_layout.nb_channels);
     }
@@ -354,14 +352,13 @@ EX_LOCKED(ex_get_sample_time)
 EX_LOCKED(ex_cached_duration)
 EX_LOCKED(ex_set_data_source)
 static void ex_set_path_source_l(Cpu *c);    // slot 2: SetDataSource(const char *path)
-static void ex_set_memory_source_l(Cpu *c);  // slot 3: SetDataSource(const void *data, int size)
 
 // (the slots as subsdk0, the SDK's own movie library, lays out _ZTVN5movie9ExtractorE: 7 UnselectTrack, 13
 // GetSampleMetaData unused so far)
 HLE_FUNC("_ZN5movie9ExtractorC1ENS_13ContainerTypeE", movie_extractor_ctor) {
     uint64_t vt = g_ex_vt;
     if (!vt) {
-        HostFn f[16] = {ex_dtor_l, ex_dtor_l, ex_set_path_source_l, ex_set_memory_source_l, ex_get_track_count_l,
+        HostFn f[16] = {ex_dtor_l, ex_dtor_l, ex_set_path_source_l, movie_log_slot, ex_get_track_count_l,
                         ex_get_track_config_l, ex_select_track_l, movie_log_slot, ex_seek_l, ex_get_sample_track_l,
                         ex_read_l, ex_advance_l, ex_get_sample_time_l, movie_log_slot, ex_cached_duration_l,
                         ex_set_data_source_l};
@@ -401,24 +398,18 @@ typedef struct {
     int nready;
     int width, height, stride, sample_rate, channels;
     bool packed_out;  // (video) frames go into the game's own buffers, NV12 packed (dec_get_output_buffer)
-    struct SwsContext *sws;
-    uint8_t *rgba;
     AVFrame *pending[NPENDING];
     int64_t pending_time[NPENDING];
     int npending;
     bool eos_pending;
     int64_t eos_time;
     bool stopped;  // Stop / destroyed: no more events (see dec_stop)
-    uint64_t player;  // the CMoviePlayer feeding it (a video decoder: dec_send_input), 0 = not known
+
     int next_out;     // the output buffer after the last one used (emit_frame: round the ring)
     pthread_mutex_t lock;
 } Decoder;
 
-// The movies' time step, microseconds (CMovieList::Update's dt, each frame: runtime/hle/game.c rt_movie_dt)
-static _Atomic int64_t g_movie_dt = 16667;
-void movie_clock_advance(float dt) {
-    if (dt > 0 && dt < 1) g_movie_dt = (int64_t)(dt * 1e6f + 0.5f);
-}
+
 
 // Input / output buffers live in the HLE heap: buffers of destroyed decoders are kept
 // for the next movie (the title's attract loop replays the opening, ~37 MB of buffers per showing).
@@ -452,8 +443,6 @@ static void dec_signal(Cpu *c, Decoder *d, int i) {
     pthread_mutex_unlock(&d->lock);
 }
 
-typedef struct NvnTexture NvnTexture;
-void renderer_upload_rgba(NvnTexture *t, const void *rgba, uint32_t w, uint32_t h, uint32_t stride);
 
 static void dec_configure(Cpu *c) {
     Decoder *d = self_state(c);
@@ -464,7 +453,7 @@ static void dec_configure(Cpu *c) {
     d->ctx = avcodec_alloc_context3(codec);
     avcodec_parameters_to_context(d->ctx, p);
     // Two frame threads: each frame thread holds back a frame (4 held back three, and the title screen's movie came out
-    // of the decoder late, in bursts: video_due); one decodes in the game's own thread, up to 27 ms a packet.
+    // of the decoder late, in bursts); one decodes in the game's own thread, up to 27 ms a packet.
     // LARECOMP_MOVIE_THREADS=<n>: another count.
     d->ctx->thread_count = getenv("LARECOMP_MOVIE_THREADS") ? atoi(getenv("LARECOMP_MOVIE_THREADS")) : 2;
     if (avcodec_open2(d->ctx, codec, NULL) < 0) { LOG("[movie] cannot open decoder\n"); c->x[0] = 1; return; }
@@ -473,8 +462,7 @@ static void dec_configure(Cpu *c) {
     d->video = p->codec_type == AVMEDIA_TYPE_VIDEO;
     d->width = p->width;
     d->height = p->height;
-    // NV12 rows: Metroid Prime Remastered reads no "nv12-y-stride" (Link's Awakening did, with rows padded to 256):
-    // its rows are the width apart
+    // NV12 rows, the width apart
     d->stride = (p->width + 15) & ~15;
     d->sample_rate = p->sample_rate;
     d->channels = p->ch_layout.nb_channels;
@@ -601,15 +589,11 @@ static void dec_get_input_buffer(Cpu *c) {
 // Copy a decoded frame into an output slot; caller holds the lock.
 // An output buffer for the next frame: the next free one after the last used, round the ring. The game takes a frame by
 // its buffer (GetOutputBuffer: our memory, not a copy) and releases it in the same frame, but the picture is drawn from
-// that memory later (the frame's GPU work runs behind). Filled again first (the lowest free one: every 3 to 5 frames),
-// the buffer held a frame 3 or 4 ahead by then: a fifth of the title and menu movies' frames shown out of order, a
-// flicker (issue #33); round the ring, a buffer is used again 6 frames on. LARECOMP_MOVIE_SLOTS=lowest: the old way.
+// that memory later (the frame's GPU work runs behind), so a buffer is used again as late as can be.
 static bool emit_frame(Decoder *d, AVFrame *f, int64_t time, uint32_t flags) {
-    static int lowest = -1;
-    if (lowest < 0) lowest = getenv("LARECOMP_MOVIE_SLOTS") && !strcmp(getenv("LARECOMP_MOVIE_SLOTS"), "lowest");
     int slot = -1;
     for (int k = 0; k < NOUT; k++) {
-        int i = lowest ? k : (d->next_out + k) % NOUT;
+        int i = (d->next_out + k) % NOUT;
         if (!d->out_busy[i]) { slot = i; break; }
     }
     if (slot < 0) return false;
@@ -726,75 +710,10 @@ static void dec_send_input(Cpu *c) {
             last = now;
         }
     }
-    // the CMoviePlayer feeding a video decoder (video_due): sent from NMovie's video decoder (0x700032fe9c, returning
-    // to 0x700032fef0), which CMoviePlayer::PumpExtractor calls with the player in x19 - saved by that function at its
-    // sp + 0x38
-    if (d->video && !d->player && c->x[30] == MAIN_BASE + 0x32fef0) {
-        uint64_t mp = LD64(c->sp + 0x38);
-        if (mp >= GUEST_LO && mp < GUEST_HI && !(mp & 7)) d->player = mp;
-    }
     pthread_mutex_unlock(&d->lock);
     dec_signal(c, d, 0);
     if (produced) dec_signal(c, d, 1);
     c->x[0] = 0;
-}
-
-// A video frame goes to the game when its player's time reaches it (issue #33: the title screen's movie moved 15 times
-// a second). CMoviePlayer::ContinuePlaying (0x7000326ac8) adds the frame's dt to its time (+0x58), feeds the decoder
-// every sample whose time is due by its read-ahead (+0x48, 0.1 s) - by the sample's presentation time, and the movies
-// have B-frames: in decode order each P-frame comes four frames early, so it was fed with the three B-frames before it,
-// four packets every fourth frame - then takes every frame the decoder has ready and shows the last. The console's
-// decoder takes its time; FFmpeg here had the four ready at once, so three of every four frames weren't seen. Now a
-// frame is ready when it's due: the player's time plus half a frame (the game's own presentation epsilon, at most its
-// +0x60) - in the player's own timebase, loops and seeks included. The player is known from the send's caller
-// (dec_send_input); until then, and while it isn't playing (+0x38 state 3: preloading, loading), as they come.
-// LARECOMP_MOVIE_PACING=0: as they come.
-static bool video_due(Decoder *d, int64_t t) {
-    static int on = -1;
-    if (on < 0) on = !(getenv("LARECOMP_MOVIE_PACING") && !atoi(getenv("LARECOMP_MOVIE_PACING")));
-    uint64_t p = d->player;
-    if (!on || !p || LD32(p + 0x38) != 3) return true;
-    int64_t now = (int64_t)LD64(p + 0x58), cap = (int64_t)LD64(p + 0x60), eps = g_movie_dt / 2;
-    if (cap > 0 && cap < eps) eps = cap;
-    return t <= now + eps;
-}
-
-// TTYD's movie draw (0x7000953054, each game frame from the draw list at 0x7000349730) shows the oldest frame its
-// decoder thread queued (0x700095535c takes every frame the decoder has ready: the list at +0xb18, the oldest at
-// +0xb20, the count at +0xb28; a frame +0x10 its output buffer, +0x18 its time in microseconds, +0x20 its flags) - one
-// a game frame: the Switch's 30 a second, the movies' own rate. Above 30 FPS that played a movie at twice its speed,
-// then held it while the decoder caught up (issue #6: the intro stuttered at 60 FPS). There the count the draw reads
-// (tools/patches.py _movie_pop) is 0 until the oldest frame is due by the movie's own clock: host time from the first
-// frame shown, moved on at most 0.1 s from one draw to the next (a pause or a load holds it), half a game frame early
-// at most (8.3 ms at 60 FPS, 4.2 at 120): between two game frames - a fixed margin lands on a frame's edge at some
-// rate (half a movie frame at 60, a quarter at 120), and frames came a game frame early or late by turns. A frame back in time (a loop) or a second ahead (a seek) starts the clock again; the last frame (its end
-// flag) goes at once. At 30 FPS and in a fast cutscene skip, every draw, as before. LARECOMP_MOVIE_PACING=0: always.
-uint64_t rt_movie_pop_count(uint64_t obj) {
-    uint64_t n = LD64(obj + 0xb28);
-    static int on = -1;
-    if (on < 0) on = !(getenv("LARECOMP_MOVIE_PACING") && !atoi(getenv("LARECOMP_MOVIE_PACING")));
-    static struct { uint64_t obj, ns; int64_t t0, us, last; } k[4];  // (each movie being drawn: its clock)
-    int i = 0;
-    while (i < 4 && k[i].obj && k[i].obj != obj) i++;
-    if (i == 4) i = (int)(obj >> 4 & 3), k[i].obj = 0;
-    if (!n || !on) { k[i].obj = 0; return n; }
-    uint64_t node = LD64(obj + 0xb20);
-    if (node < GUEST_LO || node >= GUEST_HI - 0x28) return n;
-    int64_t t = (int64_t)LD64(node + 0x18);
-    uint64_t now = plat_now_ns();
-    if (k[i].obj == obj) {
-        uint64_t gap = now - k[i].ns;
-        k[i].us += (int64_t)((gap < 100000000ull ? gap : 100000000ull) / 1000);
-        k[i].ns = now;
-        if (t >= k[i].last && t - k[i].t0 <= k[i].us + 1000000) {
-            int64_t early = 500000 / 60;  // (half a game frame: between two frames' times)
-            if (!(LD32(node + 0x20) & MOVIE_EOS) && t - k[i].t0 > k[i].us + early) return 0;
-            k[i].last = t;
-            return n;
-        }
-    }
-    k[i].obj = obj, k[i].ns = now, k[i].t0 = t, k[i].us = 0, k[i].last = t;
-    return n;
 }
 
 static void dec_acquire_output(Cpu *c) {
@@ -802,7 +721,7 @@ static void dec_acquire_output(Cpu *c) {
     n_acq_out++;
     pthread_mutex_lock(&d->lock);
     if (d->video && !d->nready && d->ctx && !d->stopped) collect_frames(d, 0);  // (finished since the last send)
-    if (!d->nready || (d->video && !(d->ready[0].flags & MOVIE_EOS) && !video_due(d, d->ready[0].time))) {
+    if (!d->nready) {
         pthread_mutex_unlock(&d->lock);
         c->x[0] = 1;
         return;
@@ -837,36 +756,10 @@ static void dec_get_output_buffer(Cpu *c) {
             LOG("[movie] GetOutputBuffer %d: the game's Buffer base %llx capacity %d size %d offset %d\n", i,
                 (unsigned long long)b->base, (int)b->capacity, (int)b->size, (int)b->offset);  // (capacity: 64-bit)
     }
-    if (d->video && b->base && b->capacity == 8) {
-        // texture output mode: the buffer points at the game's NVNtexture; write RGBA into it
-        NvnTexture *t = *(NvnTexture **)(uintptr_t)b->base;
-        int w = d->width, h = d->height;
-        if (!d->sws)
-            d->sws = sws_getContext(w, h, AV_PIX_FMT_NV12, w, h, AV_PIX_FMT_RGBA, SWS_BILINEAR, NULL, NULL, NULL);
-        if (!d->rgba) d->rgba = malloc((size_t)w * h * 4);
-        const uint8_t *src[2] = {d->out_mem[i], d->out_mem[i] + d->stride * ((h + 15) & ~15)};
-        int src_stride[2] = {d->stride, d->stride};
-        uint8_t *dst[1] = {d->rgba};
-        int dst_stride[1] = {w * 4};
-        sws_scale(d->sws, src, src_stride, 0, h, dst, dst_stride);
-        renderer_upload_rgba(t, d->rgba, (uint32_t)w, (uint32_t)h, (uint32_t)w * 4);
-        {   // (debug) LARECOMP_MOVIE_LOG=<from frame>:<count>: the presented frame each video frame is uploaded at
-            static long from = -2, left;
-            if (from == -2) { const char *e = getenv("LARECOMP_MOVIE_LOG"); if (!e || sscanf(e, "%ld:%ld", &from, &left) != 2) from = -1; }
-            extern uint64_t renderer_present_count(void);
-            if (from >= 0 && left > 0 && (long)renderer_present_count() >= from) {
-                left--;
-                LOG("[movie] frame %llu: video frame (buffer %d) to texture %p\n", (unsigned long long)renderer_present_count(), i, (void *)t);
-            }
-        }
-        c->x[0] = 0;
-        return;
-    }
     uint64_t w = (uint64_t)d->width, h = (uint64_t)d->height, uv_rows = (h + 1) / 2;
     if (d->video && b->base && b->capacity >= w * (h + uv_rows) && w && h) {
-        // TTYD: a buffer of the game's own for the frame (1600x900: 2160000 bytes), NV12 packed - each row the
-        // picture's width, the UV rows right after the Y rows - which it then copies into its two plane textures.
-        // Handing it ours instead left its buffer empty: the movies were solid green.
+        // a buffer of the game's own for the frame, NV12 packed: each row the picture's width, the UV rows right after
+        // the Y rows
         uint8_t *dst = (uint8_t *)(uintptr_t)b->base;
         const uint8_t *y = d->out_mem[i], *uv = d->out_mem[i] + (uint64_t)d->stride * ((h + 15) & ~15ull);
         for (uint64_t r = 0; r < h; r++) memcpy(dst + r * w, y + r * (uint64_t)d->stride, w);
@@ -919,8 +812,7 @@ static void dec_dtor(Cpu *c) {
     d->npending = d->nready = 0;
     av_frame_free(&d->frame);
     av_packet_free(&d->pkt);
-    if (d->sws) sws_freeContext(d->sws), d->sws = NULL;
-    free(d->rgba), d->rgba = NULL;
+
     pthread_mutex_unlock(&d->lock);
     movie_track(1, d, false);  // (d itself stays: the game's object may still point at it)
     c->x[0] = 0;
@@ -957,10 +849,9 @@ HLE_FUNC("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11Dec
     self[1] = (uint64_t)(uintptr_t)d;
 }
 
-// ------------------------------------------------------------------ Metroid Prime Remastered
-// The game calls movie::Extractor / movie::Decoder methods directly (LAS Recomp's game went through the vtable the
-// constructors above install): each import maps onto the same host implementation, `this` in x0 as for a slot.
-// Its movies live inside .pak files, read through the game's movie::ClientStreamReader:
+// ------------------------------------------------------------------ by name
+// Some games call the methods directly, not through the vtable the constructors above install: each import maps onto the
+// same host implementation, `this` in x0 as for a slot. Movies can come through a movie::ClientStreamReader of the game's:
 //   slot 2 bool Open(const char *url, void **handle)      slot 3 size_t ReadAt(handle, int64 offset, void *, size_t)
 //   slot 4 bool Close(handle)                              slot 5 bool GetSize(handle, int64 *size)
 // FFmpeg reads through an AVIOContext whose callbacks call those on the current guest thread.
@@ -1054,114 +945,63 @@ static void ex_close_reader(Extractor *e) {
     if (e->bounce) buf_put(e->bounce, BOUNCE_SIZE), e->bounce = NULL;
 }
 
-// ------------------------------------------------------------------ TTYD
-// Its movies (romfs movie/*.webm: VP9 and Opus) are read into memory whole and handed over with
-// SetDataSource(const void *data, int size), through the vtable (slot 3): FFmpeg reads that buffer in place.
-static int mem_read(void *opaque, uint8_t *buf, int n) {
-    Extractor *e = opaque;
-    if (e->pos >= e->size) return AVERROR_EOF;
-    if ((int64_t)n > e->size - e->pos) n = (int)(e->size - e->pos);
-    memcpy(buf, e->mem + e->pos, (size_t)n);
-    e->pos += n;
-    return n;
-}
-
-static void ex_set_memory_source(Cpu *c) {
-    Extractor *e = self_state(c);
-    const uint8_t *data = (const uint8_t *)(uintptr_t)c->x[1];
-    int32_t size = (int32_t)c->x[2];
-    if (!e || !data || size <= 0) {
-        LOG("[movie] SetDataSource from memory: no data (%d bytes)\n", size);
-        c->x[0] = 1;
-        return;
-    }
-    if (e->fmt || e->avio) ex_close_reader(e);  // (a source set again)
-    if (getenv("LARECOMP_SKIP_MOVIES")) {  // (test) a movie of no tracks: the opening's 108 s go by at once
-        c->x[0] = 0;
-        return;
-    }
-    e->mem = data, e->size = size, e->pos = 0;
-    enum { AVIO_BUF = 64 << 10 };
-    e->avio = avio_alloc_context(av_malloc(AVIO_BUF), AVIO_BUF, 0, e, mem_read, NULL, gs_seek);
-    e->fmt = avformat_alloc_context();
-    e->fmt->pb = e->avio;
-    e->fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
-    if (avformat_open_input(&e->fmt, NULL, NULL, NULL) < 0 || avformat_find_stream_info(e->fmt, NULL) < 0) {
-        LOG("[movie] cannot read the game's movie (%d bytes in memory)\n", size);
-        c->x[0] = 1;
-        return;
-    }
-    if (!e->pkt) e->pkt = av_packet_alloc();
-    e->ntracks = 0;
-    for (unsigned i = 0; i < e->fmt->nb_streams && e->ntracks < 16; i++) {
-        enum AVMediaType t = e->fmt->streams[i]->codecpar->codec_type;
-        if (t == AVMEDIA_TYPE_VIDEO ||
-            (t == AVMEDIA_TYPE_AUDIO && !getenv("LARECOMP_NO_MOVIE_AUDIO")))
-            e->map[e->ntracks++] = (int)i;
-    }
-    LOG("[movie] source in memory: %d bytes, %s, %d tracks, %.1f s\n", size, e->fmt->iformat->name, e->ntracks,
-        e->fmt->duration > 0 ? e->fmt->duration / 1e6 : 0.0);
-    c->x[0] = 0;
-}
-
 static void ex_set_path_source(Cpu *c) {  // (the path in x1; ex_set_data_source takes it from x2)
     c->x[2] = c->x[1];
     ex_set_data_source(c);
 }
 
-EX_LOCKED(ex_set_memory_source)
 EX_LOCKED(ex_set_path_source)
 
 EX_LOCKED(ex_set_reader_source)
-HLE_FUNC("_ZN5movie9ExtractorC1ENS_13ContainerTypeENS_9CacheSizeE", mpr_extractor_ctor) { movie_extractor_ctor(c); }
-HLE_FUNC("_ZN5movie9ExtractorD1Ev", mpr_extractor_dtor) {
+HLE_FUNC("_ZN5movie9ExtractorC1ENS_13ContainerTypeENS_9CacheSizeE", mv_extractor_ctor) { movie_extractor_ctor(c); }
+HLE_FUNC("_ZN5movie9ExtractorD1Ev", mv_extractor_dtor) {
     pthread_mutex_lock(&ex_lock);
     Extractor *e = self_state(c);
     if (e) ex_close_reader(e), movie_track(0, e, false);
     pthread_mutex_unlock(&ex_lock);
     c->x[0] = 0;
 }
-HLE_FUNC("_ZN5movie9Extractor13SetDataSourceEPNS_18ClientStreamReaderEPKc", mpr_ex_set_data_source) { ex_set_reader_source_l(c); }
-HLE_FUNC("_ZN5movie9Extractor13GetTrackCountEPi", mpr_ex_get_track_count) { ex_get_track_count_l(c); }
-HLE_FUNC("_ZN5movie9Extractor21GetTrackConfigurationEiPNS_9MediaDataE", mpr_ex_get_track_config) { ex_get_track_config_l(c); }
-HLE_FUNC("_ZN5movie9Extractor11SelectTrackEi", mpr_ex_select_track) { ex_select_track_l(c); }
+HLE_FUNC("_ZN5movie9Extractor13SetDataSourceEPNS_18ClientStreamReaderEPKc", mv_ex_set_data_source) { ex_set_reader_source_l(c); }
+HLE_FUNC("_ZN5movie9Extractor13GetTrackCountEPi", mv_ex_get_track_count) { ex_get_track_count_l(c); }
+HLE_FUNC("_ZN5movie9Extractor21GetTrackConfigurationEiPNS_9MediaDataE", mv_ex_get_track_config) { ex_get_track_config_l(c); }
+HLE_FUNC("_ZN5movie9Extractor11SelectTrackEi", mv_ex_select_track) { ex_select_track_l(c); }
 // The data is read synchronously, so no sample means the end of the stream: the game waits for status
 // MOVIE_STATUS_EOS there (CMoviePlayer: GetSampleTime == 0x2000 ends the movie) and an index past the track count
 #define MOVIE_STATUS_EOS 0x2000
-HLE_FUNC("_ZN5movie9Extractor29GetTrackIndexForAvailableDataEPm", mpr_ex_get_sample_track) {
+HLE_FUNC("_ZN5movie9Extractor29GetTrackIndexForAvailableDataEPm", mv_ex_get_sample_track) {
     uint64_t out = c->x[1];
     ex_get_sample_track_l(c);
     if (c->x[0]) { *(uint64_t *)(uintptr_t)out = ~0ull; c->x[0] = MOVIE_STATUS_EOS; }
 }
-HLE_FUNC("_ZN5movie9Extractor4ReadEPNS_6BufferE", mpr_ex_read) {
+HLE_FUNC("_ZN5movie9Extractor4ReadEPNS_6BufferE", mv_ex_read) {
     ex_read_l(c);
     if (c->x[0]) c->x[0] = MOVIE_STATUS_EOS;
 }
-HLE_FUNC("_ZN5movie9Extractor7AdvanceEv", mpr_ex_advance) { ex_advance_l(c); }
-HLE_FUNC("_ZN5movie9Extractor13GetSampleTimeEPl", mpr_ex_get_sample_time) {
+HLE_FUNC("_ZN5movie9Extractor7AdvanceEv", mv_ex_advance) { ex_advance_l(c); }
+HLE_FUNC("_ZN5movie9Extractor13GetSampleTimeEPl", mv_ex_get_sample_time) {
     ex_get_sample_time_l(c);
     if (c->x[0]) c->x[0] = MOVIE_STATUS_EOS;
 }
-HLE_FUNC("_ZN5movie9Extractor6SeekToEl", mpr_ex_seek) { ex_seek_l(c); }
+HLE_FUNC("_ZN5movie9Extractor6SeekToEl", mv_ex_seek) { ex_seek_l(c); }
 
-HLE_FUNC("_ZN5movie7DecoderD1Ev", mpr_decoder_dtor) { dec_dtor(c); }
-HLE_FUNC("_ZN5movie7Decoder9ConfigureEPNS_9MediaDataE", mpr_dec_configure) { dec_configure(c); }
-HLE_FUNC("_ZN5movie7Decoder20RegisterClientEventsEPNS_13DecoderEventsE", mpr_dec_register_events) { dec_register_events(c); }
-HLE_FUNC("_ZN5movie7Decoder15GetOutputFormatEPNS_9MediaDataE", mpr_dec_get_output_format) { dec_get_output_format(c); }
-HLE_FUNC("_ZN5movie7Decoder5StartEv", mpr_dec_start) { dec_start(c); }
-HLE_FUNC("_ZN5movie7Decoder4StopEv", mpr_dec_stop) { dec_stop(c); }
-HLE_FUNC("_ZN5movie7Decoder23AcquireInputBufferIndexEPiS1_", mpr_dec_acquire_input) { dec_acquire_input(c); }
-HLE_FUNC("_ZN5movie7Decoder14GetInputBufferEiPNS_6BufferE", mpr_dec_get_input_buffer) { dec_get_input_buffer(c); }
-HLE_FUNC("_ZN5movie7Decoder24SendInputBufferForDecodeEiiilj", mpr_dec_send_input) { dec_send_input(c); }
-HLE_FUNC("_ZN5movie7Decoder24AcquireOutputBufferIndexEPiPlPjS1_", mpr_dec_acquire_output) { dec_acquire_output(c); }
-HLE_FUNC("_ZN5movie7Decoder15GetOutputBufferEiPNS_6BufferEPNS_9MediaDataE", mpr_dec_get_output_buffer) {
+HLE_FUNC("_ZN5movie7DecoderD1Ev", mv_decoder_dtor) { dec_dtor(c); }
+HLE_FUNC("_ZN5movie7Decoder9ConfigureEPNS_9MediaDataE", mv_dec_configure) { dec_configure(c); }
+HLE_FUNC("_ZN5movie7Decoder20RegisterClientEventsEPNS_13DecoderEventsE", mv_dec_register_events) { dec_register_events(c); }
+HLE_FUNC("_ZN5movie7Decoder15GetOutputFormatEPNS_9MediaDataE", mv_dec_get_output_format) { dec_get_output_format(c); }
+HLE_FUNC("_ZN5movie7Decoder5StartEv", mv_dec_start) { dec_start(c); }
+HLE_FUNC("_ZN5movie7Decoder4StopEv", mv_dec_stop) { dec_stop(c); }
+HLE_FUNC("_ZN5movie7Decoder23AcquireInputBufferIndexEPiS1_", mv_dec_acquire_input) { dec_acquire_input(c); }
+HLE_FUNC("_ZN5movie7Decoder14GetInputBufferEiPNS_6BufferE", mv_dec_get_input_buffer) { dec_get_input_buffer(c); }
+HLE_FUNC("_ZN5movie7Decoder24SendInputBufferForDecodeEiiilj", mv_dec_send_input) { dec_send_input(c); }
+HLE_FUNC("_ZN5movie7Decoder24AcquireOutputBufferIndexEPiPlPjS1_", mv_dec_acquire_output) { dec_acquire_output(c); }
+HLE_FUNC("_ZN5movie7Decoder15GetOutputBufferEiPNS_6BufferEPNS_9MediaDataE", mv_dec_get_output_buffer) {
     uint64_t fmt = c->x[3];
     Decoder *d = self_state(c);  // (before the call: it returns its result in x0)
     dec_get_output_buffer(c);
     if (fmt && !c->x[0]) dec_output_format(d, md(fmt));
 }
-HLE_FUNC("_ZN5movie7Decoder24ReleaseOutputBufferIndexEi", mpr_dec_release_output) { dec_release_output(c); }
-HLE_FUNC("_ZN5movie7Decoder19GetOutputBufferSizeEPiS1_", mpr_dec_output_buffer_size) {
+HLE_FUNC("_ZN5movie7Decoder24ReleaseOutputBufferIndexEi", mv_dec_release_output) { dec_release_output(c); }
+HLE_FUNC("_ZN5movie7Decoder19GetOutputBufferSizeEPiS1_", mv_dec_output_buffer_size) {
     Decoder *d = self_state(c);  // (out: size of one output buffer, how many there are)
     if (c->x[1]) *(int32_t *)(uintptr_t)c->x[1] = (int32_t)d->out_cap;
     if (c->x[2]) *(int32_t *)(uintptr_t)c->x[2] = NOUT;

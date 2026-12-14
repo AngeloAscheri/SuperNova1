@@ -6,9 +6,9 @@ extern "C" {
 #endif
 
 typedef struct {
-    bool prepare, play, preload, help;
+    bool prepare, play, help;
     char game[4096], root[4096], data_root[4096];
-    char done[4096];  // --done=<file>: RecompLauncher's prepare.done marker (issue #113), "" without it
+    char done[4096];  // --done=<file>: RecompLauncher's prepare.done marker, "" without it
 } AppLaunchOptions;
 
 extern bool prime_headless;

@@ -1,6 +1,5 @@
-// In-app updates (PrimeRecomp's issue #36: "will this launcher allow you to update from the gui rather than having to
-// manually replace file and folder?"). The start screen asks GitHub for the newest release, pre-releases too
-// (Settings > Prelaunch: Check for updates, on by default) and, when it's newer, offers it:
+// In-app updates. The start screen asks GitHub for the newest release, pre-releases too
+// (the setting "Look for updates", on by default) and, when it's newer, offers it:
 // - Windows (a release folder: novagen/ next to the exe): its zip downloaded and unpacked into update/, then the
 //   program files swapped in place - the ones there now renamed to <name>.old-update (a running exe and the DLLs it
 //   has loaded can be renamed, not overwritten), the new ones moved in - so a Steam or Playnite shortcut keeps

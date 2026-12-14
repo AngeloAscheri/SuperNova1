@@ -1,4 +1,4 @@
-// LAS Recomp entry: load modules, set up the kernel, run nn::init::Start on the main thread.
+// The entry: load modules, set up the kernel, run nn::init::Start on the main thread.
 #include <SDL3/SDL.h>
 #ifdef __ANDROID__
 #include <SDL3/SDL_main.h>  // (main is SDL_main: SDL's Java activity calls it in libmain.so)
@@ -51,7 +51,7 @@ static void rtld_fini(Cpu *c) { (void)c; }  // after nnMain returns: the process
 // range is claimed as this library loads, and a collision is reported by main (what holds the range: the log).
 static bool g_guest_reserved __attribute__((unused));  // (read on Android only)
 __attribute__((constructor(101))) static void reserve_guest_space(void) {
-    if (plat_reserve_guest(GUEST_LO, GUEST_HI)) { g_guest_reserved = true; plat_guest_shared(HEAP_BASE, HEAP_BASE + HEAP_MAX); return; }
+    if (plat_reserve_guest(GUEST_LO, GUEST_HI)) { g_guest_reserved = true; return; }
 #ifdef __ANDROID__
     return;
 #endif
@@ -77,7 +77,7 @@ static void boot(const char *root) {
     if (!g_romfs_dir) g_romfs_dir = strdup(romfs);
 
     char why[512];
-    LOG("[boot] the game code\n");  // (where a start that hangs after PLAY got to: issue #7)
+    LOG("[boot] the game code\n");
     if (!gamelib_load(root, why, sizeof why)) FATAL("%s\n", why);
     loader_load(exefs);
     { extern void settings_load(void); settings_load(); }
@@ -159,9 +159,6 @@ int main(int argc, char **argv) {
     if (options.root[0]) root = options.root;
     skip_launcher |= options.play;
     if (getenv("LARECOMP_START_SCREEN")) skip_launcher = false;  // (the menu's "Back to the start screen": runtime/ui/menu.mm)
-    extern bool g_cli_preload_shaders;
-    g_cli_preload_shaders = options.preload;
-    if (g_cli_preload_shaders) skip_launcher = false;  // (the start screen shows the shaders' progress, then plays)
     extern const char *rt_version(void);  // runtime/ui/launcher.mm
 #if defined(_WIN32)
     const char *os = "Windows";
@@ -214,7 +211,7 @@ int main(int argc, char **argv) {
         skip_launcher = false;
         app_cli_mark_done(options.done, false, NULL);  // (RecompLauncher sets the game up again next time)
     }
-    {   // (known from here: the start screen reads game files too - the shader list, runtime/nvn/vulkan/exec.c)
+    {   // (known from here: the start screen reads game files too)
         char romfs[1024];
         snprintf(romfs, sizeof romfs, "%s/romfs", root);
         g_romfs_dir = strdup(romfs);

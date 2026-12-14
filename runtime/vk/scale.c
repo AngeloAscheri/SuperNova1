@@ -23,8 +23,6 @@ static float g_sx = 1, g_sy = 1;
 static uint32_t g_gen = 1;  // the scale's number: a twin of another is made again
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
-void vk_scale_get(float *sx, float *sy) { *sx = g_sx, *sy = g_sy; }
-
 // The picture's size in the window (pixels); from the presenting thread between two frames
 void vk_scale_set(float w, float h) {
     float lines = h;

@@ -35,7 +35,6 @@ bool input_user_blocked(const SDL_Event *e);
 void menu_apply_window_requests(void *sdl_window);
 const char *rt_version(void);
 void launcher_run(const char *root);
-bool g_cli_preload_shaders;
 }
 #ifdef _WIN32
 #include <direct.h>
@@ -273,10 +272,9 @@ extern "C" int prime_prepare(const char *source) {
 // ================================================================== the screen
 static std::string picked;
 static std::atomic<bool> has_picked{false};
-static void SDLCALL on_pick(void *, const char *const *files, int) {
-    if (!files || !files[0]) return;
+static void on_pick(void *, const char *path) {
     pthread_mutex_lock(&lock);
-    picked = files[0];
+    picked = path;
     pthread_mutex_unlock(&lock);
     has_picked = true;
 }
@@ -385,7 +383,7 @@ static bool frame(int *play) {  // false: quit
         text(NORMAL, 32, b.x + 100, b.y + 352, YELLOW, "romfs");
         text(SMALL, 28, b.x + 250, b.y + 352, SOFT, "everything else: StageData, ObjectData, AudioRes ...");
         text_wrapped(NORMAL, 30, b.x + 60, b.y + 406, b.w - 120, WHITE, "Choose that folder, or one with both games' folders in it. The files are copied next to NovaRecomp; yours stay as they are.");
-        if (button("help/choose", {b.x + b.w / 2 - 20, b.y + b.h - 112, 420, 78}, "Choose the folder", 35)) SDL_ShowOpenFolderDialog(on_pick, NULL, ui_window(), NULL, false);
+        if (button("help/choose", {b.x + b.w / 2 - 20, b.y + b.h - 112, 420, 78}, "Choose the folder", 35)) choose_folder(on_pick, NULL);
         if (button("help/back", {b.x + b.w / 2 - 340, b.y + b.h - 112, 280, 78}, "Back", 35) | pressed(BACK)) screen = MAIN, focus(std::string("game/") + games[help_game].id);
         return true;
     }
@@ -414,7 +412,7 @@ static bool frame(int *play) {  // false: quit
             if (us == UPD_DONE) update_restart();
             else if (us == UPD_FAILED) update_check_start(true);
             else if (us == UPD_AVAILABLE && u.installs) update_install_start();
-            else if (us == UPD_AVAILABLE) SDL_OpenURL(u.page);
+            else if (us == UPD_AVAILABLE) open_link(u.page);
         }
         bx += bw + 30;
     }

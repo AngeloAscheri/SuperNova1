@@ -52,7 +52,6 @@ VkRect2D vk_scaled_rect(VkRect2D r, float kx, float ky);
 
 // ---- scale.c: the internal resolution
 void vk_scale_set(float w, float h);  // the picture's size in the window
-void vk_scale_get(float *sx, float *sy);
 void vk_scale_frame(void);
 void vk_scale_image_gone(GuestImage *g);
 void vk_scale_view_gone(GuestView *v);

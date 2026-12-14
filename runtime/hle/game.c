@@ -112,7 +112,11 @@ const char *game_level_name(void) {
 
 // ---- changes to the game
 int rt_mod(int id) { (void)id; return 0; }
-int rt_known_patch(uint64_t addr, uint32_t word) { (void)addr, (void)word; return 0; }
 
 int g_start_screen;  // the start screen is up: nothing of the game is loaded
-void playlog_crash_note(void) { LOG("[crash] playing %s\n", game_info()->name); }
+void game_crash_note(void) {  // (runtime/dispatch.c: the crash report)
+    char scene[33] = "", stage[33] = "";
+    int n = 0;
+    const bool there = !g_start_screen && game_where(scene, stage, &n);
+    LOG("[crash] playing %s: %s %s, star %d\n", game_info()->name, there ? scene : "not started", stage, n);
+}

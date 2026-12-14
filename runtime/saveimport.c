@@ -7,10 +7,7 @@
 //    user id at 8, type at 0x20 (1 account, 3 device) - in its ExtraData1 / ExtraData0 beside (LibHac's directory
 //    saves), or else in the save index (bis/system/save/8000000000000000/0/imkvdb.arc: "IMKV", count at 8, then
 //    "IMEN" key-size value-size key value: the attribute, then the save id). Names: system/Profiles.json.
-// Paper Mario: The Thousand-Year Door's save: cf.bin (its settings, 250 bytes) and a dataNN_N.bin per file slot used
-// (data00_0.bin: File 1), all scrambled - a folder the player picks is checked by those names. The game reads them
-// from the save mount's root, user/save/save_0 (runtime/services/fs.c), as the emulators keep them.
-#include "hle/game.h"
+// A Galaxy save: MarioGalaxy/GameData.bin, in both games - a folder the player picks is checked by that.
 #include "saveimport.h"
 
 #include <ctype.h>
@@ -27,26 +24,15 @@
 #include "paths.h"
 #include "platform.h"  // (Windows: a POSIX mkdir)
 
-static const char *title_hex(void) {
-    static char s[17];
-    snprintf(s, sizeof s, "%016llX", (unsigned long long)game_info()->title);
-    return s;
-}
+static int g_for;  // the game looked for
+static const struct { const char *id, *title; } k_games[2] = {{"smg1", "010099C022B96000"}, {"smg2", "0100FD8022DAA000"}};
+static const char *title_hex(void) { return k_games[g_for].title; }
 #define BACKUP_PREFIX "save_0.before-import-"
 
 static const char *save_root(void) {  // (as services/fs.c: test runs use a scratch folder)
+    static char p[1100];
     const char *d = getenv("LARECOMP_SAVE_DIR");
-    return d && *d ? d : "user/save";
-}
-
-const char *saves_dir(void) {
-    static char p[1200];
-    const char *r = save_root();
-    bool abs = r[0] == '/' || r[0] == '\\' || (r[0] && r[1] == ':');
-    snprintf(p, sizeof p, abs ? "%s" : "%s/%s", abs ? r : rt_data_root(), r);
-#ifdef _WIN32
-    for (char *c = p; *c; c++) if (*c == '/') *c = '\\';
-#endif
+    snprintf(p, sizeof p, "%s/%s", d && *d ? d : "user/save", k_games[g_for].id);
     return p;
 }
 
@@ -120,6 +106,7 @@ static bool add(FoundSave *out, int *n, int max, const char *from, const char *u
     if (!st.files || *n >= max) return false;
     FoundSave *s = &out[(*n)++];
     memset(s, 0, sizeof *s);
+    s->game = g_for;
     snprintf(s->from, sizeof s->from, "%s", from);
     snprintf(s->user, sizeof s->user, "%s", user ? user : "");
     snprintf(s->dir, sizeof s->dir, "%s", dir);
@@ -242,7 +229,7 @@ static void find_ryujinx(const char *root, const char *name, FoundSave *out, int
         if (!known && nindex < 0) nindex = ryujinx_index(root, index, 512);
         for (int k = 0; !known && k < nindex; k++)
             if (index[k].id == id) memcpy(attr, index[k].attr, sizeof attr), known = true;
-        if (!known || le64(attr) != game_info()->title || (attr[0x20] != 1 && attr[0x20] != 3)) continue;
+        if (!known || le64(attr) != strtoull(title_hex(), NULL, 16) || (attr[0x20] != 1 && attr[0x20] != 3)) continue;
         char dir[1600], who[64];
         snprintf(dir, sizeof dir, "%s/%s/0", base, e->d_name);
         ryujinx_name(root, attr, who, sizeof who);
@@ -251,18 +238,9 @@ static void find_ryujinx(const char *root, const char *name, FoundSave *out, int
     closedir(d);
 }
 
-// ---- the game's save files: a file slot's dataNN_N.bin in dir
 static bool game_save_in(const char *dir) {
-    DIR *d = opendir(dir);
-    bool found = false;
-    struct dirent *e;
-    while (d && !found && (e = readdir(d))) {
-        const char *n = e->d_name;
-        found = strlen(n) == 12 && !strncasecmp(n, "data", 4) && isdigit((unsigned char)n[4]) &&
-                isdigit((unsigned char)n[5]) && n[6] == '_' && isdigit((unsigned char)n[7]) && !strcasecmp(n + 8, ".bin");
-    }
-    if (d) closedir(d);
-    return found;
+    char a[1300], b[1400];
+    return find_ci(dir, "MarioGalaxy", a, sizeof a) && find_ci(a, "GameData.bin", b, sizeof b);
 }
 
 static int newest_first(const void *a, const void *b) {
@@ -318,7 +296,8 @@ static int emu_dirs(EmuDir *out, int max) {
     return n;
 }
 
-int saves_find(FoundSave *out, int max) {
+int saves_find(int game, FoundSave *out, int max) {
+    g_for = game;
     int n = 0;
     EmuDir emu[16];
     for (int i = 0, ne = emu_dirs(emu, 16); i < ne; i++) {
@@ -337,7 +316,8 @@ int saves_find(FoundSave *out, int max) {
     return n;
 }
 
-bool saves_from_folder(const char *dir, FoundSave *out) {
+bool saves_from_folder(int game, const char *dir, FoundSave *out) {
+    g_for = game;
     FoundSave found[32];
     int n = 0;
     if (game_save_in(dir)) add(found, &n, 32, "Folder", "", dir);
@@ -408,7 +388,9 @@ static void remove_tree(const char *p, int depth) {
 
 bool saves_import(const FoundSave *s, char *backup, size_t backup_cap, char *msg, size_t msg_cap) {
     backup[0] = msg[0] = 0;
+    g_for = s->game;
     const char *root = save_root();
+    if (!getenv("LARECOMP_SAVE_DIR")) mkdir("user", 0755), mkdir("user/save", 0755);
     char dst[1100];
     mkdir(root, 0755);
     snprintf(dst, sizeof dst, "%s/save_0", root);

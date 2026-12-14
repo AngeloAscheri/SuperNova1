@@ -984,8 +984,8 @@ static void render_frame(Renderer *r, float *sink) {
                 float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
                 smp[i] = ((c3 * f + c2) * f + c1) * f + y1;
             }
-            // The voice's biquad filters. One switched on or off (the game's underwater muffle as Samus goes in or out
-            // of water, issue #55) is faded in or out over this frame: switched outright, the sound jumped from the
+            // The voice's biquad filters. One switched on or off (the game's underwater muffle as Mario goes in or out
+            // of water) is faded in or out over this frame: switched outright, the sound jumped from the
             // filtered signal to the unfiltered one (or from the filter's empty state) - a pop on a loud sound.
             for (int fi = 0; fi < 2; fi++) {
                 bool on = v->bq_on[fi], was = v->bq_was[fi];
@@ -1571,7 +1571,7 @@ static void request_update(Renderer *r, IpcReq *req, IpcResp *resp) {
     }
     // effects (not processed): report them as enabled/disabled per request. From revision 10 on the status is
     // EffectInfoVersion2's: the state, then the effect's 0x80-byte result state (zero here) - 0x90 bytes each; the
-    // SDK checks the section's size against that (an InvalidUpdateInfo error otherwise: TTYD, REV11, aborts on it)
+    // SDK checks the section's size against that (an InvalidUpdateInfo error otherwise)
     const uint8_t *ein = vin + voices_sz;
     uint32_t eff_out = (r->revision >> 24) - '0' >= 10 ? 0x90 : 0x10;
     oh[5] = neffects * eff_out;
@@ -1754,9 +1754,8 @@ SERVICE("audren:u", audren_u) {
     }
     case 1: {  // GetWorkBufferSize(params)
         // The renderer mixes on the host with buffers of its own: the game's work buffer is handed over and never
-        // touched, so only its size matters - the game takes it from a heap sized for what a Switch asks for. A
-        // fixed 16 MB (Prime's heap had room) didn't fit 3D World's audio heap (an allocation failure, then the
-        // game's out-of-memory abort). About a Switch's own size instead, from the same parameters: the mix
+        // touched, so only its size matters - the game takes it from a heap sized for what a Switch asks for.
+        // About a Switch's own size, from the same parameters: the mix
         // buffers (and their upsampling for each sink and submix), the voices' and mixes' state, the memory pools.
         const uint32_t *p = (const uint32_t *)req->data;
         uint64_t samples = p[1], mixbufs = p[2], submixes = p[3], voices = p[4], sinks = p[5], effects = p[6];

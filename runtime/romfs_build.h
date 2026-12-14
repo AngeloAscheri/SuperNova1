@@ -40,7 +40,7 @@ const char *romfs_game_file_path(int i);  // the i-th of them
 // above. false = failed.
 bool romfs_copy_tree(const char *src, const char *dst, void (*progress)(uint64_t done, uint64_t total));
 // The same with only the top-level entries keep says yes to (name, whether it's a folder): an exefs and a romfs
-// extracted into one folder copied apart (issue #25: both copies held all of it).
+// extracted into one folder copied apart.
 bool romfs_copy_tree_filtered(const char *src, const char *dst, void (*progress)(uint64_t done, uint64_t total),
                               bool (*keep)(const char *name, bool dir));
 // One file, the same way.

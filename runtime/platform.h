@@ -21,18 +21,6 @@ bool plat_reserve_guest(uint64_t lo, uint64_t hi);
 // Make sure [addr, addr+size) inside the guest window is backed (before the OS itself writes there, e.g.
 // file reads); a no-op where the whole window is backed from the start.
 void plat_commit(uint64_t addr, uint64_t size);
-// Pages of [addr, addr+size) in the guest window the CPU wrote since the last call over them (write tracking: Windows
-// MEM_WRITE_WATCH), their addresses into pages[] (at most max), and the tracking reset for the range. Returns the
-// count (max: maybe more), or -1 where there is no tracking (macOS; Linux without plat_guest_shared). Page size: *page.
-int plat_written_pages(uint64_t addr, uint64_t size, uint64_t *pages, int max, uint64_t *page);
-// Linux: [lo, hi) of the claimed window backed by shareable memory (a memfd) instead, so that plat_guest_dmabuf can hand
-// pieces of it to the GPU driver (exec.c: the guest heap import). false: not available
-// (no /dev/udmabuf; other systems), the window stays as it was.
-bool plat_guest_shared(uint64_t lo, uint64_t hi);
-// A dma-buf of [addr, addr+size) of that memory (page aligned), or -1. The fd is the caller's.
-int plat_guest_dmabuf(uint64_t addr, uint64_t size);
-// The GPU holds that memory some other way after all (a host-pointer import): plat_written_pages stops tracking it.
-void plat_guest_untrack(void);
 enum { PLAT_PROT_NONE = 0, PLAT_PROT_READ = 1, PLAT_PROT_RW = 3 };
 int plat_protect(uint64_t addr, uint64_t size, int prot);  // 0 on success
 // (crash reports) What the host's memory map says about addr, as text ("" where it can't say)
@@ -72,7 +60,7 @@ void plat_terminate(void);  // end the process now, skipping DLL teardown (exit 
 // what it prints goes elsewhere (a terminal, a pipe, a file of a script's)
 const char *plat_log_path(void);
 
-// Child processes (seed generator, game-file extraction). stdout + stderr go to log_path (NULL = /dev/null).
+// Child processes (building the game code). stdout + stderr go to log_path (NULL = /dev/null).
 typedef intptr_t PlatProc;  // 0 = failed to start
 PlatProc plat_spawn(const char *const argv[], const char *log_path, bool append_log);
 int plat_proc_wait(PlatProc p, bool block);  // exit code, or -1 while still running (block = false)
@@ -92,14 +80,14 @@ bool plat_replace_file(const char *from, const char *to);  // rename over an exi
 const char *plat_symbol(uint64_t pc, uint64_t *offset);
 void plat_print_backtrace(void);
 // (test) LARECOMP_SAMPLE=<from>:<to>: where the calling thread - the game's graphics thread, each presented frame
-// (runtime/nvn/vulkan/exec.c vk_pace_frame) - spends its busy time between those frames, sampled every millisecond
+// - spends its busy time between those frames, sampled every millisecond
 // of it, written as counts by function to build/samples.txt (LARECOMP_SAMPLE_OUT): runtime/sampleprof.c
 void plat_sample_frame(uint64_t frame);
 // (test) LARECOMP_TIMELINE=<frame>:<count>: in those frames, what each game thread waited for or gave the GPU, and how long
 extern volatile int g_timeline;
 void timeline_frame(uint64_t frame);
 void timeline_note(const char *what, uint64_t arg, uint64_t since_ns);  // (since_ns: plat_now_ns before it)
-void plat_fatal_notice(void);  // a fatal error is about to end the process: tell the user (Windows release: message box)
+void plat_fatal_notice(void);  // a fatal error is about to end the process: tell the player (Windows release: message box)
 void plat_crash_handler_install(void);  // per thread where the OS needs it (alternate signal stack)
 // Called by the crash handler (runtime/dispatch.c): true = fault handled (watchpoint), resume.
 bool rt_fault_watch(uint64_t fault_addr, uint64_t host_pc);

@@ -1,6 +1,6 @@
 // nn::pl shared system fonts. The Switch's system fonts are not part of the game; in order of preference:
 //  1. LARECOMP_FONT=<file> (.ttf / .otf / .ttc face 0 / .bfttf)
-//  2. a dump from the user's own console in fonts/: nintendo_udsg-r_std_003.bfttf (Standard, Morisawa UD Shin Go)
+//  2. a dump from the player's own console in fonts/: nintendo_udsg-r_std_003.bfttf (Standard, Morisawa UD Shin Go)
 //     and nintendo_ext_003.bfttf (NintendoExt button glyphs); plain .ttf versions of those names also work
 //  3. a Japanese gothic like UD Shin Go (much closer to the game's look than Arial): Hiragino Sans W4 on macOS,
 //     Yu Gothic Regular / Medium on Windows
