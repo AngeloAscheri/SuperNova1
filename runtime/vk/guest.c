@@ -695,7 +695,9 @@ typedef struct {
     int part;          // 0: the last one of it; else which, from 1
 } Show;
 static float window_w, window_h;  // the game's picture in the window, pixels
-static _Atomic uint64_t shown_count;
+static _Atomic uint64_t shown_count, shown_gap;
+static double shown_sq, shown_sum;  // (milliseconds between pictures: for their spread)
+static uint32_t shown_n;
 static float game_aspect(float shape) { return (float)gsc.width / (float)gsc.height * shape; }
 
 static void draw_show(const Show *p) {
@@ -755,6 +757,13 @@ static void draw_show(const Show *p) {
     }
     vk_frame_end(shot);
     shown_count++;
+    {   // how evenly: the longest between two
+        static uint64_t last_ns;
+        uint64_t now = plat_now_ns(), gap = last_ns ? now - last_ns : 0;
+        last_ns = now;
+        if (gap > shown_gap) shown_gap = gap;
+        if (gap) shown_sq += (double)gap * (double)gap * 1e-12, shown_sum += (double)gap * 1e-6, shown_n++;
+    }
     if (last) { log_finish("a test's shot was taken"); fflush(stderr); _exit(0); }
 }
 
@@ -920,11 +929,13 @@ GUEST_VK("vkQueuePresentKHR", g_vkQueuePresentKHR) {
         uint64_t passes, splits, shown = shown_count;
         vk_guest_cmd_stats(&passes, &splits);
         if (last_ns)
-            LOG("[vk] t=%.1f frame %llu %.1f fps (%.1f shown) max %.0f ms, %u shaders, %u pipelines (%.1f s), %llu MB in %u blocks, %.1f passes a frame (%.1f split)\n", t,
+            LOG("[vk] t=%.1f frame %llu %.1f fps (%.1f shown, %.1f +- %.2f ms, at most %.1f) max %.0f ms, %u shaders, %u pipelines (%.1f s), %llu MB in %u blocks, %.1f passes a frame (%.1f split)\n", t,
                 (unsigned long long)total_frames, frames * 1e9 / (double)(now - last_ns), (double)(shown - shown0) * 1e9 / (double)(now - last_ns),
+                shown_n ? shown_sum / shown_n : 0, shown_n ? sqrt(fmax(0, shown_sq / shown_n - shown_sum / shown_n * shown_sum / shown_n)) : 0, (double)shown_gap / 1e6,
                 max_gap * 1000.0, n_modules, n_pipelines, pipeline_ns / 1e9, (unsigned long long)(mem_bytes >> 20), mem_count,
                 (double)(passes - passes0) / (double)frames, (double)(splits - splits0) / (double)frames);
         passes0 = passes, splits0 = splits, shown0 = shown;
+        shown_gap = 0, shown_sq = shown_sum = 0, shown_n = 0;
         max_gap = 0, frames = 0, last_ns = now;
     }
     c->x[0] = VK_SUCCESS;
