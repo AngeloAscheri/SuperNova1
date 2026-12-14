@@ -941,9 +941,15 @@ RT_ON_RESET(movie_reset) {
     g_nbuf_pool = 0;  // (the HLE heap starts over)
 }
 
-static void dec_get_counts(Cpu *c) {  // slot 14: (int*, int64*) queried after Configure
-    if (c->x[1]) *(int32_t *)(uintptr_t)c->x[1] = 0;
-    if (c->x[2]) *(int64_t *)(uintptr_t)c->x[2] = 0;
+// slot 14: GetOutputBufferSize(int *size, int *alignment) (subsdk0's own name for it). Galaxy's player makes a buffer of
+// its own that big for each frame, asks GetOutputBufferFormat where its planes go, then has GetOutputBuffer fill it: the
+// frame packed (dec_get_output_buffer), from the first one on. (A size of 0 stopped the game at its first movie.)
+static void dec_get_output_size(Cpu *c) {
+    Decoder *d = self_state(c);
+    uint64_t w = (uint64_t)d->width, h = (uint64_t)d->height;
+    if (d->video) d->packed_out = true;
+    if (c->x[1]) *(int32_t *)(uintptr_t)c->x[1] = d->video ? (int32_t)(w * (h + (h + 1) / 2)) : (int32_t)d->out_cap;
+    if (c->x[2]) *(int32_t *)(uintptr_t)c->x[2] = 0x100;
     c->x[0] = 0;
 }
 
@@ -952,7 +958,7 @@ HLE_FUNC("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11Dec
     if (!vt) {
         HostFn f[19] = {dec_dtor, dec_dtor, dec_configure, dec_register_events, dec_get_output_format,
                         dec_start, dec_stop, ok, ok, dec_acquire_input, dec_get_input_buffer, dec_send_input,
-                        dec_acquire_output, dec_get_output_buffer, dec_get_counts, dec_release_output, ok,
+                        dec_acquire_output, dec_get_output_buffer, dec_get_output_size, dec_release_output, ok,
                         movie_log_slot, dec_get_output_buffer_format};
         vt = g_dec_vt = make_vtable(f, 19, "Decoder");
     }
