@@ -36,6 +36,7 @@ int app_cli_parse(int argc, char **argv, AppLaunchOptions *o) {
         char *dest = NULL;
         if (!strcmp(a, "--prepare")) o->prepare = true;
         else if (!strcmp(a, "--play")) o->play = true;
+        else if (!strcmp(a, "--play=smg1") || !strcmp(a, "--play=smg2")) o->play = true, strcpy(o->title, a + 7);
         else if (!strcmp(a, "--help") || !strcmp(a, "-h")) o->help = true;
         else {
             static const char *const names[] = {"--game", "--data-root", "--done"};
@@ -103,7 +104,8 @@ void app_cli_help(void) {
          "      Set up Super Mario Galaxy or Super Mario Galaxy 2 (v1.2.0) from its extracted exefs and romfs\n"
          "      folders, without a window; exit 0 when ready. Prints progress <0..1> <message>. Details:\n"
          "      novarecomp-setup.log in the data folder.\n"
-         "  --play               Start the prepared game directly.\n"
+         "  --play               Start the prepared game directly: the one played last.\n"
+         "  --play=<game>        ... smg1 (Super Mario Galaxy) or smg2 (Super Mario Galaxy 2).\n"
          "  --data-root=<path>    Use this data folder for setup, settings and saves.\n"
          "  --done=<file>        With --prepare: write this file once the game is ready. With --play: remove it\n"
          "                       when the game isn't set up any more (a launcher's sign to set it up again).\n"
