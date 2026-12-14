@@ -313,7 +313,7 @@ GUEST_VK("vkCreateImage", g_vkCreateImage) {
 GUEST_VK("vkDestroyImage", g_vkDestroyImage) {
     vk_guest_image_gone(A(VkImage, 1));
     GuestImage *g = A(VkImage, 1) ? vk_guest_take((uint64_t)A(VkImage, 1)) : NULL;
-    if (g) vk_scale_image_gone(g), between_image_gone(g), free(g);
+    if (g) vk_scale_image_gone(g), between_image_gone(g), vk_prompts_image_gone(g), free(g);
     vkDestroyImage(g_vk.dev, A(VkImage, 1), NULL);
 }
 PASS(vkGetImageMemoryRequirements, -1)
@@ -322,6 +322,8 @@ PASS(vkGetImageSubresourceLayout, -1)
 GUEST_VK("vkBindImageMemory", g_vkBindImageMemory) {
     VkImage img = A(VkImage, 1);
     c->x[0] = (uint32_t)vkBindImageMemory(g_vk.dev, img, A(VkDeviceMemory, 2), c->x[3]);
+    GuestImage *g = vk_guest_get((uint64_t)img);
+    if (g) g->mem = A(VkDeviceMemory, 2), g->at = c->x[3];
     vk_guest_image_bound(img);
 }
 GUEST_VK("vkCreateImageView", g_vkCreateImageView) {
@@ -518,14 +520,14 @@ GUEST_VK("vkGetPhysicalDeviceSurfacePresentModesKHR", g_vkGetPhysicalDeviceSurfa
 // ---- drawing the game's image into the window
 static VkDescriptorSetLayout set_layout;
 static VkPipelineLayout pipe_layout;
-static VkPipeline pipe;
+static VkPipeline show_pipe;
 static VkDescriptorPool set_pool;
 #define SETS 32  // (a picture's is written again 32 pictures on)
 static VkDescriptorSet shown_sets[SETS];
 
 static void present_pipeline(void) {
     static VkRenderPass made_for;
-    if (pipe && made_for == g_vk.pass) return;
+    if (show_pipe && made_for == g_vk.pass) return;
     made_for = g_vk.pass;
     if (!set_layout) {
         VkSampler s = vk_linear_sampler();
@@ -566,7 +568,7 @@ static void present_pipeline(void) {
                                        .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs,
                                        .pMultisampleState = &ms, .pColorBlendState = &cbs, .pDynamicState = &ds, .layout = pipe_layout,
                                        .renderPass = g_vk.pass};
-    VK_CHECK(vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, &pi, NULL, &pipe));
+    VK_CHECK(vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, &pi, NULL, &show_pipe));
     vkDestroyShaderModule(g_vk.dev, vm, NULL);
     vkDestroyShaderModule(g_vk.dev, fm, NULL);
 }
@@ -749,7 +751,7 @@ static void draw_show(const Show *p) {
             vp = (VkViewport){vp.x - cx * vw / cw, vp.y - cy * vh / ch, vw * gw / cw, vh * gh / ch, 0, 1};
     }
     vkCmdSetViewport(cb, 0, 1, &vp);
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, show_pipe);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_layout, 0, 1, set, 0, NULL);
     if (!skip_running()) vkCmdDraw(cb, 3, 1, 0, 0);
     vkCmdSetScissor(cb, 0, 1, &(VkRect2D){{0, 0}, g_vk.sc_extent});
@@ -902,6 +904,7 @@ GUEST_VK("vkQueuePresentKHR", g_vkQueuePresentKHR) {
         vkQueueSubmit(g_vk.queue, 1, &si, VK_NULL_HANDLE);
         vk_queue_unlock();
     }
+    vk_prompts_frame();
     uint64_t due = pace_time(), tp = plat_now_ns();
     if (between_on() && !ENV("LARECOMP_UNCAPPED")) {
         present_between(idx, due);

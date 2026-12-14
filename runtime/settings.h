@@ -32,6 +32,7 @@ typedef struct {
     // Controls
     float deadzone[2];     // the left and the right stick's, a share of full tilt
     int face_buttons;      // FACE_*
+    int button_icons;      // the buttons the game shows: 0 by what's played with, 1 a Switch controller's, 2 Xbox, 3 PlayStation, 4 the keys
     bool rumble;
     float rumble_strength; // 1 = 100%
     bool hd_rumble;        // the game's own vibration where the controller can (runtime/hle/rumble.c)

@@ -95,7 +95,8 @@ static int one_of(const char *val, const char *const *names, int n) {
     return 0;
 }
 static const char *const k_vsync[] = {"mailbox", "fifo", "fifo_relaxed", "immediate"}, *const k_tilt[] = {"no_gyro", "always", "never"},
-                  *const k_speakers[SPEAKERS_COUNT] = {"auto", "stereo", "5.1", "7.1"}, *const k_face[FACE_COUNT] = {"labels", "nintendo"};
+                  *const k_speakers[SPEAKERS_COUNT] = {"auto", "stereo", "5.1", "7.1"}, *const k_face[FACE_COUNT] = {"labels", "nintendo"},
+                  *const k_icons[] = {"auto", "switch", "xbox", "playstation", "keys"};
 
 void settings_load(void) {
     static bool loaded;
@@ -129,6 +130,7 @@ void settings_load(void) {
         KEY("deadzone_left") s->deadzone[0] = within(v, 0, DEADZONE_MAX);
         KEY("deadzone_right") s->deadzone[1] = within(v, 0, DEADZONE_MAX);
         KEY("face_buttons") s->face_buttons = one_of(val, k_face, FACE_COUNT);
+        KEY("button_icons") s->button_icons = one_of(val, k_icons, 5);
         KEY("rumble") s->rumble = n != 0;
         KEY("rumble_strength") s->rumble_strength = within(v, 0, RUMBLE_STRENGTH_MAX);
         KEY("hd_rumble") s->hd_rumble = n != 0;
@@ -181,6 +183,7 @@ static void write_settings(void *o) {
     put(o, "frame_rate = %d\nvsync = %s\nshow_fps = %d\n", s->frame_rate, k_vsync[s->vsync_mode & 3], s->show_fps);
     put(o, "volume = %.2f\nreverb = %d\nspeakers = %s\n", s->volume, s->reverb, k_speakers[s->speakers & 3]);
     put(o, "deadzone_left = %.2f\ndeadzone_right = %.2f\nface_buttons = %s\n", s->deadzone[0], s->deadzone[1], k_face[s->face_buttons & 1]);
+    put(o, "button_icons = %s\n", k_icons[(unsigned)s->button_icons < 5 ? s->button_icons : 0]);
     put(o, "rumble = %d\nrumble_strength = %.2f\nhd_rumble = %d\n", s->rumble, s->rumble_strength, s->hd_rumble);
     put(o, "gyro = %d\nstick_pointer = %d\nstick_pointer_speed = %g\nstick_tilt = %s\n", s->gyro, s->stick_pointer, s->stick_pointer_speed,
         k_tilt[s->stick_tilt % 3]);
