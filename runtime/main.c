@@ -17,7 +17,6 @@
 #include "hle.h"
 #include "hle/game.h"
 #include "kernel.h"
-#include "save_sync.h"
 
 const char *g_romfs_dir;
 
@@ -68,74 +67,6 @@ __attribute__((constructor(101))) static void reserve_guest_space(void) {
     plat_exec(NULL);
     perror("re-exec");
     exit(1);
-}
-
-// ------------------------------------------------------------------ boot / in-place reboot
-// Switching seeds (or vanilla) and going back to the start screen reboot the game inside this process: the window,
-// GPU device, settings and shader caches stay. rt_request_reboot (menu, any thread) makes ui_run return on the
-// main thread, which then: stops every guest thread (kernel_stop_threads: each unwinds at its next svc / HLE call /
-// wait), resets the renderer (textures, address-keyed caches) and all per-boot host state (RT_ON_RESET hooks:
-// services, HLE features, seed data, audio), empties the kernel, wipes guest memory, and boots again.
-static _Atomic int g_reboot;
-void rt_request_reboot(int kind) {
-    LOG("[reboot] requested (%s)\n", kind == RT_REBOOT_TITLE ? "start screen" : "boot");
-    g_reboot = kind;
-}
-int rt_reboot_requested(void) { return g_reboot; }
-
-// LARECOMP_REBOOT_AT=<frame>:<game | title>[,...] (test): at that presented frame, boot the game again in place, or go
-// back to the start screen (with LARECOMP_LAUNCHER_AUTOPLAY it plays again). Frames count on across reboots. Called by
-// the presenter every frame.
-void reboot_test_frame(uint64_t frame) {
-    static const char *next;
-    static int init;
-    if (!init) { init = 1; next = getenv("LARECOMP_REBOOT_AT"); }
-    long at;
-    char what[128];
-    if (!next || !*next || sscanf(next, "%ld:%127[^,]", &at, what) != 2 || (long)frame < at) return;
-    next = strchr(next, ',');
-    if (next) next++;
-    rt_request_reboot(!strcmp(what, "title") ? RT_REBOOT_TITLE : RT_REBOOT_GAME);
-}
-
-#ifdef __APPLE__
-extern const ResetFn __start_resets[] __asm__("section$start$__DATA$__rt_reset");
-extern const ResetFn __stop_resets[] __asm__("section$end$__DATA$__rt_reset");
-#elif defined(__linux__)
-extern const ResetFn __start_resets[], __stop_resets[];  // (ELF: defined by the linker)
-#else
-// PE/COFF: .rst$a < .rst$m (entries, hle.h) < .rst$z (the linker sorts by the text after '$')
-__attribute__((section(".rst$a"), used)) static const ResetFn __start_resets[1];
-__attribute__((section(".rst$z"), used)) static const ResetFn __stop_resets[1];
-#endif
-
-void backend_reset(void);             // renderer: GPU idle, game textures and address-keyed caches dropped
-void backend_guest_memory_reset(void);  // renderer: guest memory was replaced (re-wrap the heap)
-void backend_clear_window(void);      // a black frame while the game is down
-
-static void reboot_idle(void) {  // (main thread, while guest threads stop) keep the window alive
-    SDL_Event e;
-    while (SDL_PollEvent(&e))
-        if (e.type == SDL_EVENT_QUIT) { LOG("window closed\n"); exit(0); }
-}
-
-static void teardown(void) {
-    uint64_t t0 = plat_now_ns();
-    kernel_stop_threads(reboot_idle);
-    backend_clear_window();
-    backend_reset();
-    const ResetFn *start = __start_resets, *stop = __stop_resets;
-    __asm__("" : "+r"(start), "+r"(stop));  // separate objects: keep the compiler from reasoning about them
-    int n = 0;
-    for (const ResetFn *p = start; p < stop; p++)
-        if (*p) { (*p)(); n++; }
-    kernel_reset();
-    if (!plat_reset_guest(GUEST_LO, GUEST_HI)) FATAL("cannot reset guest memory\n");
-    plat_guest_shared(HEAP_BASE, HEAP_BASE + HEAP_MAX);  // (the heap as dma-bufs again: platform.h)
-    backend_guest_memory_reset();
-    g_nmodules = 0;
-    g_reboot = RT_REBOOT_NONE;
-    LOG("[reboot] game torn down in %llums (%d reset hooks)\n", (unsigned long long)((plat_now_ns() - t0) / 1000000), n);
 }
 
 static void boot(const char *root) {
@@ -279,7 +210,6 @@ int main(int argc, char **argv) {
         }
         return r;
     }
-    save_sync_start();  // (on with user/save_server.json: the server is asked now, while the start screen is up)
     if (options.play && !prime_game_ready(root)) {
         skip_launcher = false;
         app_cli_mark_done(options.done, false, NULL);  // (RecompLauncher sets the game up again next time)
@@ -289,22 +219,16 @@ int main(int argc, char **argv) {
         snprintf(romfs, sizeof romfs, "%s/romfs", root);
         g_romfs_dir = strdup(romfs);
     }
-    for (bool title = !skip_launcher;;) {
-        if (title) {  // start screen (runtime/ui/launcher.mm): game files setup, seed choice, settings
-            extern void launcher_run(const char *root);
-            launcher_run(root);
-            if (!options.root[0]) snprintf(game_root, sizeof game_root, "extracted/%s", game_info()->id);  // (the one chosen there)
-            free((char *)g_romfs_dir);
-            char romfs[1024];
-            snprintf(romfs, sizeof romfs, "%s/romfs", root);
-            g_romfs_dir = strdup(romfs);
-        }
-        if (title) LOG("[boot] the start screen is closed: save sync, then the game\n");
-        recomp_saves_before_boot();  // (save sync: the server's answer first - a newer save goes in before the game reads it)
-        boot(root);
-        int kind = ui_run();  // window and input on the main thread; returns when a reboot is requested
-        teardown();
-        recomp_saves_resume();  // (save sync: the next boot is checked with the server again)
-        title = kind == RT_REBOOT_TITLE;
+    if (!skip_launcher) {  // the start screen (runtime/ui/launcher.mm): choosing the game, its setup, settings
+        extern void launcher_run(const char *root);
+        launcher_run(root);
+        if (!options.root[0]) snprintf(game_root, sizeof game_root, "extracted/%s", game_info()->id);  // (the one chosen there)
+        char romfs[1024];
+        snprintf(romfs, sizeof romfs, "%s/romfs", root);
+        g_romfs_dir = strdup(romfs);
+        LOG("[boot] the start screen is closed: the game\n");
     }
+    boot(root);
+    ui_run();  // (the window and input, on the main thread)
+    return 0;
 }

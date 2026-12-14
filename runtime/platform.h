@@ -21,14 +21,12 @@ bool plat_reserve_guest(uint64_t lo, uint64_t hi);
 // Make sure [addr, addr+size) inside the guest window is backed (before the OS itself writes there, e.g.
 // file reads); a no-op where the whole window is backed from the start.
 void plat_commit(uint64_t addr, uint64_t size);
-// In-place reboot: every page of [lo, hi) back to zero (and unbacked), the window still claimed.
-bool plat_reset_guest(uint64_t lo, uint64_t hi);
 // Pages of [addr, addr+size) in the guest window the CPU wrote since the last call over them (write tracking: Windows
 // MEM_WRITE_WATCH), their addresses into pages[] (at most max), and the tracking reset for the range. Returns the
 // count (max: maybe more), or -1 where there is no tracking (macOS; Linux without plat_guest_shared). Page size: *page.
 int plat_written_pages(uint64_t addr, uint64_t size, uint64_t *pages, int max, uint64_t *page);
 // Linux: [lo, hi) of the claimed window backed by shareable memory (a memfd) instead, so that plat_guest_dmabuf can hand
-// pieces of it to the GPU driver (exec.c: the guest heap import). Again after plat_reset_guest. false: not available
+// pieces of it to the GPU driver (exec.c: the guest heap import). false: not available
 // (no /dev/udmabuf; other systems), the window stays as it was.
 bool plat_guest_shared(uint64_t lo, uint64_t hi);
 // A dma-buf of [addr, addr+size) of that memory (page aligned), or -1. The fd is the caller's.

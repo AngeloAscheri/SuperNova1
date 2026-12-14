@@ -32,7 +32,6 @@ void vk_scale_set(float w, float h) {
     case RES_FIXED: lines = (float)g_settings.res_lines; break;
     case RES_Q75: lines = h * 0.75f; break;
     case RES_Q50: lines = h * 0.5f; break;
-    case RES_Q25: lines = h * 0.25f; break;
     default: break;
     }
     {   // (test) LARECOMP_SCALE=<n>: n times the game's 1080 lines

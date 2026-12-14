@@ -1,25 +1,21 @@
-// Motion controls: the controller's gyroscope and accelerometer (SDL) -> nn::hid's six-axis sensor, for Metroid Prime
-// Remastered's own motion aiming (the motion control schemes in its Options -> Controls). The game reads all of it:
-// CNXSixAxisAnalysis::UpdateMotion the acceleration and angular velocity, UpdateCursor the orientation matrix and the
-// "connected" attribute.
+// Motion controls: the controller's gyroscope and accelerometer (SDL) -> nn::hid's six-axis sensor. Galaxy points its Star
+// Pointer with it, steers rays, star balls and gliders by its tilt, and takes a shake for a spin.
 //
 // Frames: the Switch's (yuzu's SDL conversion) x right, y forward (away from the player), z up; SDL's, for a pad held
 // in front of you, x right, y up, z toward the player. Angular velocity in turns per second (1 = 360 deg/s), positive
 // counter-clockwise seen from the axis' end; the accelerometer in G, -1 on z lying level (it reads gravity, not the
 // push against it); angle: the angular velocity summed up (turns); direction: the controller's axes in the world (rows
 // x, y, z), the identity when it lies level pointing ahead - integrated from the gyro, its tilt pulled toward the
-// measured gravity (a Mahony filter's proportional term), its heading free (the game recenters its cursor itself).
+// measured gravity (a Mahony filter's proportional term), its heading free (R puts the pointer in the middle).
 // The gyro's bias is learned while the controller is still (SDL passes the raw sensor).
 //
 // Sources: the controller in use, through SDL; or, when it has no gyro (Steam Input's virtual pad), the real controller
 // behind it - DualSense, DualShock 4, Switch Pro Controller, Joy-Con, Steam Controller, the Steam Deck's own - read
 // directly (direct_thread below).
 //
-// Setting: Gameplay tab "Gyro aiming" (g_settings.gyro); off, or no gyro on the controller: the sensor reads
-// disconnected. Tests (no controller needed): LARECOMP_GYRO_TEST="frame:x:y:z:frames,..." turns the controller at x,
-// y, z degrees per second (Switch frame: x = pitch up, z = yaw left) for that many frames, straight into the
-// integration; LARECOMP_GYRO_SDL_TEST (below) feeds raw SDL samples instead; LARECOMP_GYRO_REST=0/1 forces "at rest";
-// LARECOMP_LOG_GYRO=1 logs the samples once a second.
+// Setting: "Motion controls" (g_settings.gyro); off, or no gyro on the controller: see level_state. Tests (no controller
+// needed): LARECOMP_GYRO_TEST="frame:x:y:z:frames,..." turns the controller at x, y, z degrees per second (Switch frame:
+// x = pitch up, z = yaw left) for that many frames; LARECOMP_LOG_GYRO=1 logs the samples once a second.
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <pthread.h>
@@ -118,13 +114,11 @@ static void integrate(const float *w_in, float dt) {
     m.host_ns = SDL_GetTicksNS();
 }
 
-static bool g_sdl_test;  // LARECOMP_GYRO_SDL_TEST drives sensor_sample
-
 // One sample in SDL's frame and units (rad / s, m / s^2); direct: from a controller read directly (direct_thread),
 // taken only while the controller in use has no gyro of its own
 static void sensor_sample(int sensor, const float *d, uint64_t ts, bool direct) {
     pthread_mutex_lock(&g_lock);
-    if (direct && (m.pad || m.test || g_sdl_test)) { pthread_mutex_unlock(&g_lock); return; }
+    if (direct && (m.pad || m.test)) { pthread_mutex_unlock(&g_lock); return; }
     if (sensor == SDL_SENSOR_ACCEL) {
         const float g = SDL_STANDARD_GRAVITY;
         float a[3] = {-d[0] / g, d[2] / g, -d[1] / g}, j = 0;
@@ -139,9 +133,7 @@ static void sensor_sample(int sensor, const float *d, uint64_t ts, bool direct) 
         if (dt > 0.1f) dt = 0;  // (a pause: no jump)
         // still = lying on something, not held: the gyro's reading steady (within ~0.3 deg/s of its quarter-second
         // mean - a hand always trembles more), that mean small (a bias, not a turn) and the accelerometer steady at
-        // 1 G. A second of it teaches the bias (the mean: slowly); a second and a half is "at rest" - the game's "put
-        // down" (picked up again, it recenters the pointer; a gyro reading exactly 0 between moves made it ask every
-        // few seconds). (Judged by steadiness, not by closeness to the bias: a bias larger than the threshold would
+        // 1 G. A second of it teaches the bias (the mean: slowly); a second and a half is "at rest". (Judged by steadiness, not by closeness to the bias: a bias larger than the threshold would
         // never have been learned.) "1 G" within 0.1: accelerometers are off by a few percent (a Steam Deck read 0.958
         // lying still).
         float k = fminf(1, dt / 0.25f), dev = 0, mean = 0;
@@ -155,29 +147,8 @@ static void sensor_sample(int sensor, const float *d, uint64_t ts, bool direct) 
         bool steady = !m.have_accel || (fabsf(an - 1) < 0.1f && m.accel_jitter < 0.02f);
         if (m.g_jitter < 0.006f && mean < 0.1f && steady) m.still_s += dt;
         else m.still_s = 0;
-        {   // The log (issue #111: a Steam Deck's Pointer calibration "failed", and the log couldn't say whether motion
-            // came or the controller ever counted as put down): the first sample, each change of "at rest" with the
-            // figures it's judged by, and those figures once if 10 s of motion never came to rest.
-            static double seen_s;
-            static bool was_rest, ever_rest, told_never;
-            static int n_rest;
-            if (seen_s == 0) LOG("[gyro] motion arriving (%s)\n", direct ? "read directly" : "from the controller in use");
-            seen_s += dt > 0 ? dt : 1e-9;
-            bool rest = m.still_s > 1.5f;
-            if (rest != was_rest && n_rest < 40) {
-                n_rest++;
-                LOG("[gyro] %s: accelerometer %.3f G (within 0.1 of 1), its change %.4f G (under 0.02), gyro spread %.4f "
-                    "rad/s (under 0.006), its mean %.4f rad/s (under 0.1)%s\n", rest ? "at rest" : "moving", an,
-                    m.accel_jitter, m.g_jitter, mean, n_rest == 40 ? "; no more of these" : "");
-            }
-            was_rest = rest, ever_rest |= rest;
-            if (!ever_rest && !told_never && seen_s > 10) {
-                told_never = true;
-                LOG("[gyro] not at rest in 10 s of motion: accelerometer %.3f G (within 0.1 of 1), its change %.4f G "
-                    "(under 0.02), gyro spread %.4f rad/s (under 0.006), its mean %.4f rad/s (under 0.1)\n", an,
-                    m.accel_jitter, m.g_jitter, mean);
-            }
-        }
+        static bool seen;
+        if (!seen) seen = true, LOG("[gyro] motion arriving (%s)\n", direct ? "read directly" : "from the controller in use");
         if (m.still_s > 1.0f)
             for (int i = 0; i < 3; i++) m.bias[i] += (m.g_mean[i] - m.bias[i]) * fminf(1, dt * 0.5f);
         float w[3] = {raw[0] - m.bias[0], raw[1] - m.bias[1], raw[2] - m.bias[2]};
@@ -216,7 +187,7 @@ void motion_event(const SDL_Event *e) {
         sensor_sample(e->gsensor.sensor, e->gsensor.data, e->gsensor.sensor_timestamp, false);
 }
 
-// ---- A controller's own gyro beside Steam Input (GitHub issue #73, after the Metroid Prime 2 port's way; any controller)
+// ---- A controller's own gyro beside Steam Input
 // Started from Steam with Steam Input on, the game sees only Steam's virtual pad, which has no sensors: Steam hides the
 // real controller from SDL (SDL_GAMECONTROLLER_IGNORE_DEVICES). Its reports still reach every reader of its HID device,
 // so the controller behind the virtual pad (SDL has its vendor / product from Steam) is read here, read-only: nothing
@@ -627,105 +598,16 @@ void motion_init(bool direct) {
 #endif
 }
 
-// A Wii Remote that points (runtime/hle/wiimote.c), or its stand-in (LARECOMP_WIIMOTE_TEST)
-static bool wiimote_drives(void) {
-    static int test = -1;
-    if (test < 0) test = getenv("LARECOMP_WIIMOTE_TEST") != NULL;
-    if (test) return true;
+static bool wiimote_drives(void) {  // (runtime/hle/wiimote.c)
     if (!g_settings.wiimote) return false;
     WiimoteState s;
     wiimote_state(&s);
     return s.connected;
 }
 
-bool motion_available(void) { return m.pad != NULL || m.test || g_sdl_test || wiimote_drives() || direct_live(); }
-// The gyro in use is a controller's own, read directly (for the menu's text): its name ("DualSense", "Steam Deck"...),
-// or NULL
-const char *motion_direct(void) {
-    int i = g_direct_idx;
-    return !m.pad && !m.test && !g_sdl_test && !wiimote_drives() && direct_live() && i >= 0 ? k_direct[i].name : NULL;
-}
-
-// LARECOMP_GYRO_SDL_TEST="frame:x:y:z:frames,...": raw SDL samples instead (rad / s in SDL's frame, 4 per frame at
-// 240 Hz, the accelerometer at rest), with LARECOMP_GYRO_BIAS="x:y:z" (rad / s) added and LARECOMP_GYRO_NOISE=<rad / s>
-// of random shake - the path a real controller takes (bias learning, "at rest").
-// (LARECOMP_GYRO_BURST's thread: the turn the frames ask for, in batches on the clock)
-static struct { int n; double ms; float noise, bias[3]; _Atomic float w[3]; } g_burst;
-static void *burst_thread(void *arg) {
-    (void)arg;
-    uint64_t ts = 1000000000ull, next = SDL_GetTicksNS();
-    for (;;) {
-        uint64_t now = SDL_GetTicksNS();
-        if (now < next) { SDL_DelayNS(next - now); continue; }
-        next += (uint64_t)(g_burst.ms * 1e6);
-        for (int k = 0; k < g_burst.n; k++) {
-            ts += 5000000ull;
-            float g[3], a[3] = {0, SDL_STANDARD_GRAVITY, 0};
-            for (int i = 0; i < 3; i++) {
-                float r = g_burst.noise * ((float)rand() / RAND_MAX * 2 - 1);
-                g[i] = atomic_load(&g_burst.w[i]) + g_burst.bias[i] + r;
-                a[i] += r * 0.5f;
-            }
-            sensor_sample(SDL_SENSOR_ACCEL, a, ts, false);
-            sensor_sample(SDL_SENSOR_GYRO, g, ts, false);
-        }
-    }
-    return NULL;
-}
-
-static void sdl_test_frame(uint64_t frame, const char *spec) {
-    static float bias[3], noise = -1;
-    static uint64_t ts = 1000000000ull;
-    if (noise < 0) {
-        g_sdl_test = true;
-        noise = getenv("LARECOMP_GYRO_NOISE") ? (float)atof(getenv("LARECOMP_GYRO_NOISE")) : 0;
-        if (getenv("LARECOMP_GYRO_BIAS")) sscanf(getenv("LARECOMP_GYRO_BIAS"), "%f:%f:%f", &bias[0], &bias[1], &bias[2]);
-        LOG("[gyro] LARECOMP_GYRO_SDL_TEST: bias %g %g %g, noise %g rad/s\n", bias[0], bias[1], bias[2], noise);
-    }
-    float w[3] = {0, 0, 0};
-    char buf[1024];
-    snprintf(buf, sizeof buf, "%s", spec);
-    for (char *tok = strtok(buf, ","); tok; tok = strtok(NULL, ",")) {
-        unsigned long start = 0, len = 60;
-        float x = 0, y = 0, z = 0;
-        if (sscanf(tok, "%lu:%f:%f:%f:%lu", &start, &x, &y, &z, &len) >= 4 && frame >= start && frame < start + len)
-            w[0] = x, w[1] = y, w[2] = z;
-    }
-    // LARECOMP_GYRO_BURST=<samples>:<ms>: that many samples 5 ms apart every ms, on a thread of their own as a
-    // controller's come (a Joy-Con: 3:15) - else 4 a frame here
-    static int burst_n = -1;
-    if (burst_n < 0) {
-        double ms = 0;
-        burst_n = getenv("LARECOMP_GYRO_BURST") && sscanf(getenv("LARECOMP_GYRO_BURST"), "%d:%lf", &burst_n, &ms) == 2 ? burst_n : 0;
-        if (burst_n > 0) {
-            g_burst.n = burst_n, g_burst.ms = ms, g_burst.noise = noise;
-            memcpy(g_burst.bias, bias, sizeof bias);
-            pthread_t t;
-            pthread_create(&t, NULL, burst_thread, NULL);
-            pthread_detach(t);
-        }
-    }
-    if (burst_n > 0) {
-        for (int i = 0; i < 3; i++) atomic_store(&g_burst.w[i], w[i]);
-        return;
-    }
-    int count = 4;
-    for (int k = 0; k < count; k++) {
-        ts += 1000000000ull / 240;
-        float g[3], a[3] = {0, SDL_STANDARD_GRAVITY, 0};  // (held level: the push against gravity is up, SDL +y)
-        for (int i = 0; i < 3; i++) {
-            float r = noise * ((float)rand() / RAND_MAX * 2 - 1);
-            g[i] = w[i] + bias[i] + r;
-            a[i] += r * 0.5f;  // (a shaking hand shakes the accelerometer too: m/s^2)
-        }
-        sensor_sample(SDL_SENSOR_ACCEL, a, ts, false);
-        sensor_sample(SDL_SENSOR_GYRO, g, ts, false);
-    }
-}
-
-// LARECOMP_GYRO_TEST / LARECOMP_GYRO_SDL_TEST, once per presented frame (runtime/hle/input.c input_frame)
+bool motion_available(void) { return m.pad != NULL || m.test || wiimote_drives() || direct_live(); }
+// LARECOMP_GYRO_TEST, once per picture (runtime/hle/input.c input_frame)
 void motion_frame(uint64_t frame) {
-    if (getenv("LARECOMP_GYRO_SDL_TEST")) { sdl_test_frame(frame, getenv("LARECOMP_GYRO_SDL_TEST")); return; }
     const char *spec = getenv("LARECOMP_GYRO_TEST");
     if (!spec) return;
     float w[3] = {0, 0, 0};
@@ -747,93 +629,25 @@ void motion_frame(uint64_t frame) {
 }
 
 
-// ---- the Wii Remote as the controller's motion (runtime/hle/wiimote.c)
-// Its pointer (where it points on the screen, -1..1) becomes the controller's orientation: turned WM_YAW_EDGE to the
-// side at the screen's edge, tilted WM_PITCH_EDGE up or down - what the game's Pointer scheme turns into its cursor
-// (CNXSixAxisAnalysis::UpdateCursor: the forward axis' heading and pitch from a reference, 2 / pi of a radian per
-// unit). The reference is kept straight ahead (wiimote_pin_cursor) so the cursor goes where the remote points
-// whenever the game recenters. Its accelerometer is the controller's (the game's shake / flick gestures); the turning
-// rate comes from the pointer's motion. The sensor bar out of sight: the last orientation stays.
-// (measured at the game's default aim sensitivity: 0.35 put the reticle 1.33 times as far out as the pointer, both ways)
-#define WM_YAW_EDGE 0.26f    // radians at the screen's edge (LARECOMP_WIIMOTE_EDGE=<x>:<y> for measuring)
-#define WM_PITCH_EDGE 0.26f
-static struct { float p[2], yaw, pitch, still_s, last_accel[3]; uint64_t last_ns; int64_t sampling; bool have; } wm;
-
-static void wiimote_motion(SixAxisState *s, uint64_t frame) {
-    static float edge[2] = {-1, -1};
-    if (edge[0] < 0) {
-        edge[0] = WM_YAW_EDGE, edge[1] = WM_PITCH_EDGE;
-        if (getenv("LARECOMP_WIIMOTE_EDGE")) sscanf(getenv("LARECOMP_WIIMOTE_EDGE"), "%f:%f", &edge[0], &edge[1]);
-    }
+// A Wii Remote: its accelerometer says how it's tilted (its pointer is the sensor bar's: pointer.c). Its axes: x left, y
+// toward its back, z up, reading the push against gravity (+1 on z lying flat)
+static void wiimote_motion(SixAxisState *s) {
+    static int64_t count;
+    static float up[3] = {0, 0, 1};
     WiimoteState r;
     wiimote_state(&r);
-    float px = 0, py = 0;
-    bool seen = r.pointer_valid;
-    if (seen) px = r.pointer[0], py = r.pointer[1];
-    if (wiimote_test_pointer(frame, &px, &py)) seen = px > -9, r.accel[2] = 1, r.connected = true;  // (-9: not seen)
-    uint64_t now = SDL_GetTicksNS();
-    float dt = wm.last_ns ? (float)((now - wm.last_ns) * 1e-9) : 1.0f / 60;
-    if (dt <= 0 || dt > 0.1f) dt = 1.0f / 60;
-    wm.last_ns = now;
-    if (seen) {  // smoothed (the setting: how much of the old position stays each 60th of a second)
-        float k = wm.have ? 1 - powf(fminf(fmaxf(g_settings.wiimote_smooth, 0), 0.9f), dt * 60) : 1;
-        px = fmaxf(-1.5f, fminf(1.5f, px)), py = fmaxf(-1.5f, fminf(1.5f, py));
-        wm.p[0] += (px - wm.p[0]) * k, wm.p[1] += (py - wm.p[1]) * k;
-        wm.have = true;
-    }
-    float yaw = wm.p[0] * edge[0], pitch = wm.p[1] * edge[1];
-    float wz = -(yaw - wm.yaw) / dt, wx = (pitch - wm.pitch) / dt;  // (rad / s: turning right is clockwise about z)
-    wm.yaw = yaw, wm.pitch = pitch;
-    float sy = sinf(yaw), cy = cosf(yaw), sp = sinf(pitch), cp = cosf(pitch);
-    float rows[9] = {cy, -sy, 0, sy * cp, cy * cp, sp, -sy * sp, -cy * sp, cp};  // the controller's x, y, z in the world
-    memcpy(s->dir, rows, sizeof rows);
-    // the remote's accelerometer (its x left, y toward the camera, z up; it reads the push against gravity, +1 on z
-    // lying flat) as the Switch's (x right, y forward, z up; gravity itself, -1 on z)
-    s->accel[0] = r.accel[0], s->accel[1] = -r.accel[1], s->accel[2] = -r.accel[2];
-    s->gyro[0] = wx / (2 * (float)M_PI), s->gyro[2] = wz / (2 * (float)M_PI);
-    s->angle[0] = pitch / (2 * (float)M_PI), s->angle[2] = -yaw / (2 * (float)M_PI);
-    s->delta_time = (int64_t)(dt * 1e9f);
-    s->sampling = ++wm.sampling;
+    s->accel[0] = r.accel[0], s->accel[1] = -r.accel[1], s->accel[2] = -r.accel[2];  // (the Switch's: gravity itself)
+    float n = sqrtf(s->accel[0] * s->accel[0] + s->accel[1] * s->accel[1] + s->accel[2] * s->accel[2]);
+    if (n > 0.7f && n < 1.3f)  // (held, not shaken: which way is up, smoothly)
+        for (int i = 0; i < 3; i++) up[i] += (-s->accel[i] / n - up[i]) * 0.3f;
+    // its axes in the world: x level to the right, y ahead, z up, then tilted as gravity says
+    const float l = sqrtf(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]), sp = up[1] / l, cp = sqrtf(fmaxf(0, 1 - sp * sp));
+    const float sr = cp > 0.01f ? -up[0] / l / cp : 0, cr = cp > 0.01f ? up[2] / l / cp : 1;
+    const float dir[9] = {cr, sr * sp, -sr * cp, 0, cp, sp, sr, -cr * sp, cr * cp};
+    memcpy(s->dir, dir, sizeof dir);
+    s->delta_time = 5000000;
+    s->sampling = ++count;
     s->attributes = 1;
-    // at rest: lying still (the accelerometer steady at 1 G for 1.5 s) and not pointing at the screen - the game's
-    // "put down" (its calibration waits for it; picked up again, it recenters, which the pinned reference makes
-    // harmless). A remote that sees the sensor bar is in a hand.
-    float an = sqrtf(r.accel[0] * r.accel[0] + r.accel[1] * r.accel[1] + r.accel[2] * r.accel[2]), j = 0;
-    for (int i = 0; i < 3; i++) j = fmaxf(j, fabsf(r.accel[i] - wm.last_accel[i]));
-    memcpy(wm.last_accel, r.accel, sizeof wm.last_accel);
-    wm.still_s = !seen && fabsf(an - 1) < 0.06f && j < 0.03f ? wm.still_s + dt : 0;
-}
-
-// Before the game reads its controller each frame (CNXJoyCon_NPad::Poll, a virtual call: hle_override): player 1's
-// six-axis analysis (pad + 0x2908 + slot * 0xE0, the slot at pad + 0x1C: CNXJoyCon_NPad::ResetRightCursor) gets its
-// cursors' reference set straight ahead - heading (0, 0, 1) at +0xC0 / +0xCC in its x' = -x, z' = y frame, pitch
-// acos(0) at +0xD8 / +0xDC - and its recenter requests (+0x9C / +0x9D) dropped, while the Wii Remote points.
-static GuestFn g_npad_poll;
-static void rt_npad_poll(Cpu *c) {
-    uint64_t pad = c->x[0];
-    if (wiimote_drives() && g_settings.gyro) {
-        int32_t slot = (int32_t)LD32(pad + 0x1c);
-        if (slot >= 0 && slot < 9) {
-            uint8_t *a = (uint8_t *)(uintptr_t)(pad + 0x2908 + (uint64_t)slot * 0xE0);
-            const float fwd[3] = {0, 0, 1}, pitch = (float)M_PI / 2;
-            memcpy(a + 0xc0, fwd, 12), memcpy(a + 0xcc, fwd, 12);
-            memcpy(a + 0xd8, &pitch, 4), memcpy(a + 0xdc, &pitch, 4);
-            a[0x9c] = a[0x9d] = 0;
-            static int logged;
-            if (!logged++) LOG("[wiimote] pointer: the game's cursor reference kept ahead (pad %llx, slot %d)\n",
-                               (unsigned long long)pad, slot);
-        }
-    }
-    g_npad_poll(c);
-}
-
-void motion_hooks_init(void) {  // (each boot: runtime/hle/game.c game_hooks_init)
-    // (Prime's controller class: the Wii Remote pointer's hook. Not in TTYD, whose main has no symbols: no hook)
-    uint64_t a = loader_find_symbol("_ZN14CNXJoyCon_NPad4PollEf");
-    if (!a) return;
-    static bool hooked;
-    g_npad_poll = dispatch_lookup(a);
-    if (g_npad_poll && !hooked) hle_override(a, rt_npad_poll, "CNXJoyCon_NPad::Poll"), hooked = true;
 }
 
 static bool sensor_on(void) { return g_settings.gyro && motion_available(); }
@@ -853,10 +667,10 @@ void motion_tilt_stick(float x, float y) {
 bool motion_tilting(void) { return tilting; }  // (pointer.c: the pointer isn't the tilt's then)
 static bool tilt_on(void) {
     const int what = game_tilts();
-    return tilting = what && (g_settings.stick_tilt == 1 || (g_settings.stick_tilt == 0 && !sensor_on()));
+    return tilting = what && (g_settings.stick_tilt == TILT_ALWAYS || (g_settings.stick_tilt == TILT_NO_GYRO && !sensor_on()));
 }
 static bool tilt_stick(float v[2]) {
-    if (g_settings.stick_tilt == 2 || (g_settings.stick_tilt == 0 && sensor_on())) return false;
+    if (g_settings.stick_tilt == TILT_NEVER || (g_settings.stick_tilt == TILT_NO_GYRO && sensor_on())) return false;
     for (int i = 0; i < 2; i++) {
         uint32_t b = tilt_bits[i];
         memcpy(&v[i], &b, 4);
@@ -931,7 +745,7 @@ HLE_FUNC("_ZN2nn3hid23GetSixAxisSensorHandlesEPNS0_19SixAxisSensorHandleEiRKjNS_
 HLE_FUNC("_ZN2nn3hid18StartSixAxisSensorERKNS0_19SixAxisSensorHandleE", hid_sixaxis_start) {
     static int nlog;
     if (nlog++ < 4) LOG("[gyro] StartSixAxisSensor %#x (controller gyro: %s)\n", *(uint32_t *)(uintptr_t)c->x[0],
-                        m.pad ? "yes" : motion_direct() ? motion_direct() : "no");
+                        m.pad ? "yes" : direct_live() ? "its own, read directly" : "no");
 }
 
 HLE_FUNC("_ZN2nn3hid25SetGyroscopeZeroDriftModeERKNS0_19SixAxisSensorHandleERKNS0_22GyroscopeZeroDriftModeE",
@@ -943,11 +757,7 @@ HLE_FUNC("_ZN2nn3hid21GetSixAxisSensorStateEPNS0_18SixAxisSensorStateERKNS0_19Si
     s->dir[0] = s->dir[4] = s->dir[8] = 1;
     if (tilt_on() || level_on()) { level_state(s); return; }
     if (!sensor_on()) return;  // (disconnected: attributes 0)
-    if (wiimote_drives()) {
-        extern uint64_t vk_frame_counter(void);
-        wiimote_motion(s, vk_frame_counter());
-        return;
-    }
+    if (wiimote_drives()) { wiimote_motion(s); return; }
     pthread_mutex_lock(&g_lock);
     s->delta_time = m.dt_ns ? m.dt_ns : 5000000;
     s->sampling = m.sampling;
@@ -956,22 +766,18 @@ HLE_FUNC("_ZN2nn3hid21GetSixAxisSensorStateEPNS0_18SixAxisSensorStateERKNS0_19Si
     memcpy(s->angle, m.angle, sizeof s->angle);
     float R[9];
     memcpy(R, m.R, sizeof R);
-    // Carried forward to now (issue #119: "gyro at 120 fps is laggy", Joy-Cons). Controllers send their motion in
-    // batches - a Joy-Con three samples each 15 ms - and the game read the newest each frame: at 120 fps every other
-    // frame found nothing new and the next a 15 ms jump, so aiming moved in steps (at 60, about one batch a frame hid
-    // it). A read after the newest sample carries it on at its turning speed to the moment it's read, at most 30 ms (a
-    // batch lost: no flying off), as a sample of its own - the sampling number moves on (4 per real sample, up to 3
-    // carried between them) with the time since the last read. The next real samples take over from where they are.
-    // LARECOMP_GYRO_EXTRAPOLATE=0: as before.
-    static int extrap = -1;
-    if (extrap < 0) extrap = !getenv("LARECOMP_GYRO_EXTRAPOLATE") || atoi(getenv("LARECOMP_GYRO_EXTRAPOLATE")) != 0;
+    // Carried forward to now: controllers send their motion in batches - a Joy-Con three samples each 15 ms - and reading
+    // the newest, every other read found nothing new and the next a jump. A read after the newest sample carries it on at
+    // its turning speed to the moment it's read, at most 30 ms (a batch lost: no flying off), as a sample of its own - the
+    // sampling number moves on (4 per real sample, up to 3 carried between them) with the time since the last read. The
+    // next real samples take over from where they are.
     static int64_t base_sampling = -1, read_k;
     static uint64_t read_ns;
     uint64_t now = SDL_GetTicksNS();
     double ex = m.host_ns && now > m.host_ns ? (now - m.host_ns) * 1e-9 : 0;
     if (ex > 0.030) ex = 0.030;
     if (base_sampling != m.sampling) base_sampling = m.sampling, read_k = 0;
-    if (extrap && ex > 0.0015 && !m.test) {
+    if (ex > 0.0015 && !m.test) {
         float th = sqrtf(m.w[0] * m.w[0] + m.w[1] * m.w[1] + m.w[2] * m.w[2]) * (float)ex;
         if (th > 1e-9f) {  // R * exp([w] ex), as integrate turns it
             float k[3] = {m.w[0] * (float)ex / th, m.w[1] * (float)ex / th, m.w[2] * (float)ex / th}, sn = sinf(th),
@@ -984,54 +790,19 @@ HLE_FUNC("_ZN2nn3hid21GetSixAxisSensorStateEPNS0_18SixAxisSensorStateERKNS0_19Si
         for (int i = 0; i < 3; i++) s->angle[i] += m.w[i] * (float)ex / (2 * (float)M_PI);
         if (read_k < 3 && now - read_ns > 1000000) read_k++;
     }
-    if (extrap) {
-        s->sampling = m.sampling * 4 + read_k;
-        if (read_ns && now > read_ns && now - read_ns < 100000000) s->delta_time = (int64_t)(now - read_ns);
-    }
+    s->sampling = m.sampling * 4 + read_k;
+    if (read_ns && now > read_ns && now - read_ns < 100000000) s->delta_time = (int64_t)(now - read_ns);
     read_ns = now;
     for (int r = 0; r < 3; r++)  // rows: the controller's axes in the world = R's columns
         for (int k = 0; k < 3; k++) s->dir[3 * r + k] = R[3 * k + r];
     s->attributes = 1;
-    static long nlog = -1;  // (debug) LARECOMP_LOG_GYRO_READS=<n>: the first n reads after the motion starts
-    if (nlog < 0) nlog = getenv("LARECOMP_LOG_GYRO_READS") ? atol(getenv("LARECOMP_LOG_GYRO_READS")) : 0;
-    if (nlog > 0 && fabsf(m.w[2]) > 0.01f) {
-        nlog--;
-        LOG("[gyro] read %.3f ms: sampling %lld, carried %.1f ms, yaw %.5f turns, dir %.5f %.5f\n", now / 1e6,
-            (long long)s->sampling, ex * 1e3, s->angle[2], s->dir[0], s->dir[1]);
-    }
     pthread_mutex_unlock(&g_lock);
 }
 
 HLE_FUNC("_ZN2nn3hid21IsSixAxisSensorAtRestERKNS0_19SixAxisSensorHandleE", hid_sixaxis_at_rest) {
-    static int env = -2;  // (LARECOMP_GYRO_REST=0/1: forced, tests; LARECOMP_GYRO_TEST's motion is never at rest)
-    if (env == -2) env = getenv("LARECOMP_GYRO_REST") ? atoi(getenv("LARECOMP_GYRO_REST")) : -1;
-    // The Wii Remote lying still counts only out of play (the pause screens, the map, the game's messages): the game
-    // calibrates the Pointer scheme there (it waits for the controller to be put down), but put down in play and
-    // picked up again it stops the game for "The pointer will now be recentered." - which an IR pointer, absolute,
-    // has no use for (rt_npad_poll keeps its references pinned anyway). Seen with the real remote: four such stops in
-    // three minutes, each time it was laid on the desk a moment.
-    extern bool game_in_play(void);
     pthread_mutex_lock(&g_lock);
-    bool rest = wiimote_drives() ? wm.still_s > 1.5f && !game_in_play() : m.still_s > 1.5f;
+    const bool rest = m.still_s > 1.5f;
     pthread_mutex_unlock(&g_lock);
-    c->x[0] = env >= 0 ? env : level_on() ? 0 : !sensor_on() || rest;
-    if (getenv("LARECOMP_LOG_REST")) {  // (debug) who asks, and what it's told, on each change per caller
-        extern uint64_t vk_frame_counter(void);
-        static uint64_t lr[8]; static int ans[8], n;
-        int k = 0;
-        while (k < n && lr[k] != c->x[30]) k++;
-        if (k == n && n < 8) lr[n] = c->x[30], ans[n++] = -1;
-        if (k < 8 && ans[k] != (int)c->x[0]) {
-            ans[k] = (int)c->x[0];
-            LOG("[rest] frame %llu: caller %llx told %d\n", (unsigned long long)vk_frame_counter(), (unsigned long long)c->x[30], (int)c->x[0]);
-        }
-    }
+    c->x[0] = level_on() || wiimote_drives() ? 0 : !sensor_on() || rest;
 }
 
-RT_ON_RESET(motion_reset) {
-    pthread_mutex_lock(&g_lock);
-    memset(m.angle, 0, sizeof m.angle);
-    float I[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
-    memcpy(m.R, I, sizeof I);
-    pthread_mutex_unlock(&g_lock);
-}

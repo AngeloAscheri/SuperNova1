@@ -104,7 +104,6 @@ static int load_one(const char *path, Font *ft) {
 }
 
 static int g_fonts_loaded;
-RT_ON_RESET(pl_reset) { g_fonts_loaded = 0; memset(fonts, 0, sizeof fonts); }  // (they were in the HLE heap)
 
 static void load_fonts(void) {
     if (g_fonts_loaded) return;

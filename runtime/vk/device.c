@@ -22,7 +22,6 @@ static atomic_bool ui_ready;
 static VkDebugUtilsMessengerEXT messenger;
 _Atomic uint64_t vk_last_build_ns;
 void log_finish(const char *how);  // runtime/log.c
-void recomp_saves_finish(void);    // runtime/sync
 
 void vk_queue_lock(void) { pthread_mutex_lock(&g_vk.qlock); }
 void vk_queue_unlock(void) { pthread_mutex_unlock(&g_vk.qlock); }
@@ -656,7 +655,6 @@ static void quick_exit_handler(void) {
         vk_idle();
         vk_pipeline_cache_save();
     }
-    recomp_saves_finish();  // (save sync: a save that changed goes up - a few seconds at most; runtime/save_sync.c)
     log_finish("the program ended");  // (the session log's last line: this ends the process before log.c's own)
     fflush(stdout);
     fflush(stderr);
@@ -702,23 +700,10 @@ void backend_init(void) {
     while (!atomic_load(&ui_ready)) SDL_Delay(1);
 }
 
-// ---- in-place reboot (runtime/main.c teardown; main thread, guest threads stopped)
-void backend_reset(void) {
-    if (!g_vk.dev) return;
-    vk_idle();
-    vk_guest_reset();
-}
-void backend_guest_memory_reset(void) {}
-void backend_clear_window(void) {
-    static const float black[4] = {0, 0, 0, 1};
-    if (g_vk.dev && vk_frame_begin(black)) vk_frame_end(NULL);
-}
-
-int ui_run(void) {
+void ui_run(void) {
     ui_window_init();
     atomic_store(&ui_ready, true);
     for (;;) {
-        if (rt_reboot_requested()) return rt_reboot_requested();  // (runtime/main.c tears the game down)
         SDL_Event e;
         // the events waiting, then the rest of the loop: a pad streaming events (the Steam Deck's controller) kept a
         // wait-until-quiet loop from ever ending

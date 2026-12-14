@@ -13,7 +13,7 @@
 // renders at any resolution and shape itself).
 // The order decides when two mods have the same file: the higher one's is used. Order and switches are kept by
 // folder name in the settings (mods_order, mods_disabled); a new folder goes on, below the named ones. Changes are
-// used from the game's next start (a reboot to the title screen does).
+// used from the game's next start.
 #include "hle/game.h"
 #include "mods.h"
 

@@ -211,7 +211,7 @@ static void ex_set_data_source(Cpu *c) {
     e->ntracks = 0;
     for (unsigned i = 0; i < e->fmt->nb_streams && e->ntracks < 16; i++)
         if (e->fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO ||
-            (e->fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && g_settings.movie_audio && !getenv("LARECOMP_NO_MOVIE_AUDIO")))
+            (e->fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && !getenv("LARECOMP_NO_MOVIE_AUDIO")))
             e->map[e->ntracks++] = (int)i;
     c->x[0] = 0;
 }
@@ -315,7 +315,7 @@ static void ex_cached_duration(Cpu *c) {
     c->x[0] = 0;
 }
 
-// Movie objects of this boot (host side; a reboot mid-movie closes them): vtables live in the HLE heap.
+// Movie objects (host side): vtables live in the HLE heap.
 static uint64_t g_ex_vt, g_dec_vt;
 #define MAX_MOVIE_OBJS 32
 static void *g_movie_objs[2][MAX_MOVIE_OBJS];  // [0] Extractor, [1] Decoder
@@ -420,7 +420,7 @@ void movie_clock_advance(float dt) {
     if (dt > 0 && dt < 1) g_movie_dt = (int64_t)(dt * 1e6f + 0.5f);
 }
 
-// Input / output buffers live in the HLE heap, which only a reboot frees: buffers of destroyed decoders are kept
+// Input / output buffers live in the HLE heap: buffers of destroyed decoders are kept
 // for the next movie (the title's attract loop replays the opening, ~37 MB of buffers per showing).
 static struct { uint8_t *mem; uint32_t size; } g_buf_pool[64];
 static int g_nbuf_pool;
@@ -773,13 +773,11 @@ uint64_t rt_movie_pop_count(uint64_t obj) {
     uint64_t n = LD64(obj + 0xb28);
     static int on = -1;
     if (on < 0) on = !(getenv("LARECOMP_MOVIE_PACING") && !atoi(getenv("LARECOMP_MOVIE_PACING")));
-    extern int game_frame_rate(void);
-    extern bool skip_fast(void);
     static struct { uint64_t obj, ns; int64_t t0, us, last; } k[4];  // (each movie being drawn: its clock)
     int i = 0;
     while (i < 4 && k[i].obj && k[i].obj != obj) i++;
     if (i == 4) i = (int)(obj >> 4 & 3), k[i].obj = 0;
-    if (!n || !on || game_frame_rate() <= 30 || skip_fast()) { k[i].obj = 0; return n; }
+    if (!n || !on) { k[i].obj = 0; return n; }
     uint64_t node = LD64(obj + 0xb20);
     if (node < GUEST_LO || node >= GUEST_HI - 0x28) return n;
     int64_t t = (int64_t)LD64(node + 0x18);
@@ -789,7 +787,7 @@ uint64_t rt_movie_pop_count(uint64_t obj) {
         k[i].us += (int64_t)((gap < 100000000ull ? gap : 100000000ull) / 1000);
         k[i].ns = now;
         if (t >= k[i].last && t - k[i].t0 <= k[i].us + 1000000) {
-            int64_t early = 500000 / game_frame_rate();  // (half a game frame: between two frames' times)
+            int64_t early = 500000 / 60;  // (half a game frame: between two frames' times)
             if (!(LD32(node + 0x20) & MOVIE_EOS) && t - k[i].t0 > k[i].us + early) return 0;
             k[i].last = t;
             return n;
@@ -929,17 +927,6 @@ static void dec_dtor(Cpu *c) {
 }
 
 // Reboot: close what a movie left open (decoder threads, the file), new vtables in the next boot's HLE heap.
-RT_ON_RESET(movie_reset) {
-    for (int i = 0; i < MAX_MOVIE_OBJS; i++) {
-        Extractor *e = g_movie_objs[0][i];
-        if (e && e->fmt) avformat_close_input(&e->fmt);
-        Decoder *d = g_movie_objs[1][i];
-        if (d && d->ctx) avcodec_free_context(&d->ctx);
-        g_movie_objs[0][i] = g_movie_objs[1][i] = NULL;
-    }
-    g_ex_vt = g_dec_vt = 0;
-    g_nbuf_pool = 0;  // (the HLE heap starts over)
-}
 
 // slot 14: GetOutputBufferSize(int *size, int *alignment) (subsdk0's own name for it). Galaxy's player makes a buffer of
 // its own that big for each frame, asks GetOutputBufferFormat where its planes go, then has GetOutputBuffer fill it: the
@@ -1109,7 +1096,7 @@ static void ex_set_memory_source(Cpu *c) {
     for (unsigned i = 0; i < e->fmt->nb_streams && e->ntracks < 16; i++) {
         enum AVMediaType t = e->fmt->streams[i]->codecpar->codec_type;
         if (t == AVMEDIA_TYPE_VIDEO ||
-            (t == AVMEDIA_TYPE_AUDIO && g_settings.movie_audio && !getenv("LARECOMP_NO_MOVIE_AUDIO")))
+            (t == AVMEDIA_TYPE_AUDIO && !getenv("LARECOMP_NO_MOVIE_AUDIO")))
             e->map[e->ntracks++] = (int)i;
     }
     LOG("[movie] source in memory: %d bytes, %s, %d tracks, %.1f s\n", size, e->fmt->iformat->name, e->ntracks,

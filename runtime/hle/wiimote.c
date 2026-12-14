@@ -4,17 +4,9 @@
 // Wii Remote Plus may say 0330). SDL's own Wii driver reads no IR (and is off by default): this one talks the remote's
 // protocol (wiibrew.org/wiki/Wiimote) on a thread of its own.
 //
-// Into the game (runtime/hle/input.c, motion.c): the buttons and the Nunchuk as the Switch controller's (laid out as
-// Metroid Prime: Trilogy's on the game's Pointer control scheme, which is modeled on it), the pointer
-// as the controller's orientation - the game's own Pointer scheme turns it into its cursor (CNXSixAxisAnalysis::
-// UpdateCursor), and wiimote_pin_cursor keeps the game's reference on the screen's middle so the cursor goes where the
-// remote points - the accelerometer as the controller's.
-//
-// Settings: Controls tab "Wii Remote" (g_settings.wiimote*): on / off, the pointer's middle (calibrated by pointing at
-// the screen's middle), its area, smoothing. Logs "[wiimote]". Tests: LARECOMP_WIIMOTE_TEST="frame:x:y:frames,..."
-// stands in a remote pointing at x, y (-1..1, the screen's edges; y up; x = "off": the sensor bar out of sight, lying
-// still) from that frame, LARECOMP_LOG_WIIMOTE=1 logs
-// the remote's state twice a second.
+// Into the game: its buttons and the Nunchuk (runtime/hle/input.c), its pointer as the Star Pointer (pointer.c), its
+// accelerometer for tilting and shaking (motion.c). Settings: novarecomp.ini's wiimote lines (on / off, the pointer's
+// middle, area and smoothing). Logs "[wiimote]"; LARECOMP_LOG_WIIMOTE=1 logs the remote's state twice a second.
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <stdatomic.h>
@@ -310,7 +302,8 @@ void wiimote_start(void) {  // (the main thread, after SDL_Init: runtime/hle/inp
     if (g_started) return;
     g_started = true;
     g_lock = SDL_CreateMutex();
-    if (getenv("LARECOMP_NO_WIIMOTE")) return;
+    extern bool input_leave_pads(void);  // (a test run reads none)
+    if (input_leave_pads()) return;
     g_thread = SDL_CreateThread(wiimote_thread, "wiimote", NULL);
     if (g_thread) SDL_DetachThread(g_thread);
 }
@@ -348,7 +341,7 @@ static bool pointer_raw(const WiimoteDot *dots, float *px, float *py) {
     float roll = atan2f(g_pair[1], g_pair[0]), c = cosf(-roll), s = sinf(-roll);
     float dx = mx - 512, dy = my - 384;
     float rx = dx * c - dy * s, ry = dx * s + dy * c;
-    *px = -rx / 512, *py = -ry / 384;  // (both ways mirrored: the user's real remote, 2026-10-29 - y was the wrong way)
+    *px = -rx / 512, *py = -ry / 384;  // (both ways mirrored)
     return true;
 }
 
@@ -368,7 +361,7 @@ void wiimote_state(WiimoteState *out) {
     }
 }
 
-// The menu's calibration: the raw pointer now becomes the screen's middle
+// Home: where it points now becomes the screen's middle
 bool wiimote_calibrate_middle(void) {
     WiimoteState s;
     wiimote_state(&s);
@@ -379,22 +372,3 @@ bool wiimote_calibrate_middle(void) {
 }
 
 void wiimote_rumble(bool on) { atomic_store(&g_rumble, on ? 1 : 0); }
-
-// LARECOMP_WIIMOTE_TEST="frame:x:y:frames,...": a stand-in remote pointing at x, y (-1..1) - the game side without one
-bool wiimote_test_pointer(uint64_t frame, float *x, float *y) {
-    const char *spec = getenv("LARECOMP_WIIMOTE_TEST");
-    if (!spec) return false;
-    bool hit = false;
-    for (const char *p = spec; p && *p;) {
-        unsigned long start = 0, len = 60;
-        float tx = 0, ty = 0;
-        char off[4] = "";
-        if (sscanf(p, "%lu:%f:%f:%lu", &start, &tx, &ty, &len) >= 3 && frame >= start && frame < start + len)
-            *x = tx, *y = ty, hit = true;
-        else if (sscanf(p, "%lu:%3[of]:%lu", &start, off, &len) == 3 && !strcmp(off, "off") && frame >= start && frame < start + len)
-            *x = -10, *y = 0, hit = true;
-        p = strchr(p, ',');
-        if (p) p++;
-    }
-    return hit;
-}

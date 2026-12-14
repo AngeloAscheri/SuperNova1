@@ -6,7 +6,8 @@
 // points, whether there's a sensor to tell, and whether it was put back in the middle just now - by R, held or not (and
 // by ZR, Star Bits, with no sensor). What the stick adds goes on top there, so the gyro keeps working and the pointer
 // stops at the screen's sides. Without a gyro the game sees a controller held level (motion.c), whose pointer rests in
-// the middle, and the stick does all of it. With the mouse the pointer is simply where the mouse is.
+// the middle, and the stick does all of it. With the mouse, or a Wii Remote that sees its sensor bar, the pointer is simply
+// where that points.
 #include <math.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -15,6 +16,7 @@
 #include "../settings.h"
 #include "game.h"
 #include "pointer.h"
+#include "wiimote.h"
 
 uint64_t renderer_present_count(void);
 
@@ -73,6 +75,18 @@ static void rt_pointer_update(Cpu *c) {
         wrf(st + S_X, fmaxf(-1, fminf(1, (mx - r[0]) / r[2] * 2 - 1)));
         wrf(st + S_Y, fmaxf(-1, fminf(1, (my - r[1]) / r[3] * 2 - 1)));
         return;
+    }
+    if (g_settings.wiimote && LD8(st + S_SENSOR)) {
+        static float at[2];
+        WiimoteState w;
+        wiimote_state(&w);
+        if (w.connected) {  // (the sensor bar out of its sight: where it last pointed)
+            const float k = 1 - powf(g_settings.wiimote_smooth, dt * 60);
+            if (w.pointer_valid) at[0] += (w.pointer[0] - at[0]) * k, at[1] += (-w.pointer[1] - at[1]) * k;
+            g_add[0] = g_add[1] = 0;
+            wrf(st + S_X, fmaxf(-1, fminf(1, at[0]))), wrf(st + S_Y, fmaxf(-1, fminf(1, at[1])));
+            return;
+        }
     }
     if (!LD8(st + S_SENSOR) || !g_settings.stick_pointer) return;
     float s[2];

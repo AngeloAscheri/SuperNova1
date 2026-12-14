@@ -37,8 +37,7 @@ struct KThread {
     KThread *wnext;
     KThread *snext;        // in WaitSynchronization (g_syncwaiters)
     pthread_cond_t cond;   // each thread sleeps on its own condition; wakers signal it directly
-    // in-place reboot (kernel_stop_threads): thread_main's setjmp point, where the thread unwinds to and ends
-    jmp_buf unwind;
+    jmp_buf unwind;        // thread_main's setjmp point: svcExitThread ends the thread there
     bool started, finished;
     KThread *anext;        // every thread of this boot (g_klock)
     uint64_t cpu_ns;       // (kernel_thread_loads: its CPU time when last asked)

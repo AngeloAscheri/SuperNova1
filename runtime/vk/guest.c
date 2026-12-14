@@ -936,8 +936,6 @@ GUEST_VK("vkQueuePresentKHR", g_vkQueuePresentKHR) {
     fnprof_frame(total_frames);
     plat_sample_frame(total_frames);
     timeline_frame(total_frames);
-    extern void reboot_test_frame(uint64_t frame);  // runtime/main.c (LARECOMP_REBOOT_AT)
-    reboot_test_frame(total_frames);
     extern void log_frame_presented(void);  // runtime/log.c ([perf] every 30 s)
     log_frame_presented();
     static uint64_t frames, last_ns, shown0;

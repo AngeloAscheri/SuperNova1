@@ -1160,8 +1160,7 @@ int audio_output_channels(int *device_ch) {
 static void apply_gain(SDL_AudioStream *st) {
     static double env = -1;
     if (env < 0) env = getenv("LARECOMP_AUDIO_GAIN") ? atof(getenv("LARECOMP_AUDIO_GAIN")) : 1.0;
-    extern bool skip_muted(void);  // (a cutscene run to its end out of sight: runtime/hle/skip.c)
-    float g = skip_muted() ? 0.0f : (float)(env * g_settings.volume);
+    float g = (float)(env * g_settings.volume);
     if (st && SDL_GetAudioStreamGain(st) != g) SDL_SetAudioStreamGain(st, g);
 }
 
@@ -1830,27 +1829,6 @@ static void audout_close(Service *s) {
     LOG("[audout] closed\n");
 }
 
-RT_ON_RESET(audio_reset) {
-    int n = 0;
-    for (int i = 0; i < 8; i++) {
-        Renderer *r = g_rens[i];
-        if (r) {
-            r->quit = true;
-            pthread_join(r->thread, NULL);
-            if (r->stream) SDL_DestroyAudioStream(r->stream);
-            if (r->wav) { wav_header(r->wav, r->wav_ch, r->wav_bytes); fclose(r->wav); }
-            for (uint32_t m = 0; m < r->nmix; m++) free(r->mix[m].buf);
-            for (uint32_t s = 0; s < r->splitters; s++) free(r->spl[s].dest);
-            free(r->voice), free(r->chres), free(r->chst), free(r->mix), free(r->fx);  // (reverb delay lines leak)
-            free(r->spl), free(r->sdst);
-            free(r);
-            g_rens[i] = NULL;
-            n++;
-        }
-        if (g_outs[i]) { audout_free(g_outs[i]); g_outs[i] = NULL; n++; }
-    }
-    LOG("[audio] reboot: %d outputs closed\n", n);
-}
 
 // Buffers are copied into an SDL stream and released once the stream has drained below its target, so the
 // stream plays the role of the hardware queue. Without a device, buffers are released in real time.

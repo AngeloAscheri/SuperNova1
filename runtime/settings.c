@@ -1,156 +1,64 @@
 #include "settings.h"
 
+#include <SDL3/SDL.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "glyphs.h"
 #include "hle.h"
 #include "input_bind.h"
 
-#define SETTINGS_FILE settings_file()
-
-// LARECOMP_SETTINGS=<path>: another settings file (test runs never touch the player's novarecomp.ini)
+// LARECOMP_SETTINGS=<path>: another settings file (test runs never touch the player's)
 static const char *settings_file(void) {
     const char *e = getenv("LARECOMP_SETTINGS");
     return e && *e ? e : "user/novarecomp.ini";  // (runtime/paths.c: the player's files in user/)
 }
 
 Settings g_settings = {
-    .preload_shaders = true,
-    .skip_cutscenes = true,  // (with the shipped shader list: a first visit anywhere it covers draws at once)
-    .aspect = ASPECT_UNLOCKED,
-    .hud = HUD_EDGES,
-    .pause = PAUSE_FILL,
-    .ui = UI_FITTED,
-    .fullscreen = false,
+    .res_lines = 2160,
+    .frame_rate = 60,
     .volume = 1.0f,
     .reverb = true,
+    .deadzone = {0.05f, 0.05f},
     .rumble = true,
     .rumble_strength = 1.0f,
     .hd_rumble = true,
-    .check_updates = true,
-    .setup_all_cores = true,
-    .discord = true,
-    .achievements = false,  // (off until the player turns them on: no popups over the game)
-    .ach_popups = true,
-    .deadzone = {0.05f, 0.05f},
-    .movie_audio = true,
-    .show_fps = false,
-    .frame_rate = 60,
-    .color_filter = true,
-    .sharpening = false,
-    .fine_lighting = true,
-    .mod_res = GAME_RES_SWITCH,
-    .vsync = true,
-    .vsync_mode = VSYNC_MAILBOX,
-    .hint_on_l3 = true,
-    .crosshair = true,
-    .texture_mods = true,
-    .hdr_peak = 1000,
-    .hdr_paper = 200,
-    .hdr_hud = 100,
-    .upscaler = UPSCALE_FSR1,
-    .fsr_sharpness = 90,
-    .gamma = 1.0f,
-    .gamecube = GC_LAYOUT_AUTO,
-    .gc_prev_scheme = -1,
-    .res_lines = 2160,
-    .fov = FOV_GAME,
-    .weapon_fov = FOV_GAME,
     .gyro = true,
     .stick_pointer = true,
     .stick_pointer_speed = 100,
-    .aniso = 16,
-    .mouse_aim = true,
-    .mouse_sens = 1.0f,
-    .key_turn_ease = 0.2f,
     .wiimote = true,
     .wiimote_area = 0.5f,
     .wiimote_smooth = 0.3f,
-    .suit_helmet = SUIT_COLOR_BLUE,  // (Custom starts from a blue helmet, red armor and a white body)
-    .suit_armor = SUIT_COLOR_RED,
-    .suit_body = SUIT_COLOR_WHITE,
+    .check_updates = true,
 };
 
-const char *const g_suit_style_names[SUIT_STYLES] = {"original", "custom"};
-const char *const g_suit_color_names[N_SUIT_COLORS] = {
-    "Red", "Crimson", "Orange", "Gold", "Yellow", "Lime", "Green", "Teal", "Cyan", "Sky blue",
-    "Blue", "Navy", "Purple", "Magenta", "Pink", "White", "Silver", "Graphite", "Black", "Brown"};
-const float g_suit_colors[N_SUIT_COLORS][3] = {
-    {0.70f, 0.06f, 0.08f}, {0.52f, 0.03f, 0.09f}, {0.95f, 0.42f, 0.06f}, {0.86f, 0.63f, 0.16f}, {0.95f, 0.86f, 0.18f},
-    {0.56f, 0.86f, 0.16f}, {0.10f, 0.55f, 0.20f}, {0.05f, 0.50f, 0.50f}, {0.16f, 0.76f, 0.86f}, {0.36f, 0.62f, 0.95f},
-    {0.08f, 0.18f, 0.62f}, {0.05f, 0.08f, 0.32f}, {0.42f, 0.16f, 0.66f}, {0.80f, 0.10f, 0.60f}, {0.95f, 0.52f, 0.72f},
-    {0.92f, 0.92f, 0.95f}, {0.70f, 0.72f, 0.76f}, {0.30f, 0.31f, 0.33f}, {0.06f, 0.06f, 0.07f}, {0.40f, 0.22f, 0.10f}};
-
-static int suit_color_index(const char *v, int fallback) {  // (a name from the ini, any case)
-    for (int i = 0; i < N_SUIT_COLORS; i++) {
-        const char *a = v, *b = g_suit_color_names[i];
-        while (*a && *b && (*a | 0x20) == (*b | 0x20)) a++, b++;
-        if (!*a && !*b) return i;
-    }
-    return fallback;
-}
-
-const int g_hint_waits[N_HINT_WAITS] = {0, 1, 30, 60, 120, 180, 240, 300, 360, 420, 480, 540, 600, 660, 720, 780, 840, 900,
-                                        960, 1020, 1080, 1140, 1200, 1260, 1320, 1380, 1440, 1500, 1560, 1620, 1680, 1740, 1800};
-int settings_hint_wait_index(int seconds) {
-    int best = 0;
-    for (int i = 1; i < N_HINT_WAITS; i++)
-        if (abs(g_hint_waits[i] - seconds) < abs(g_hint_waits[best] - seconds)) best = i;
-    return best;
-}
-
-const int g_res_lines[N_RES_LINES] = {900, 1080, 1440, 2160, 4320};
-const char *const g_res_names[N_RES_LINES] = {"900p (Switch)", "1080p", "1440p", "4K", "8K"};
-
-// the offered height nearest to `lines` (a hand-edited larecomp.ini, LAS's "2x")
-static int res_snap(int lines) {
-    int best = g_res_lines[0];
-    for (int i = 1; i < N_RES_LINES; i++)
-        if (abs(g_res_lines[i] - lines) < abs(best - lines)) best = g_res_lines[i];
-    return best;
-}
-
-// The game's own text languages, as the Switch codes them: the game picks its text from the language it reads back
-// (runtime/services/am.c). Its table (main 0x7000ebd4d8) gives each of the Switch's language numbers a folder of
-// romfs/msg: "es-419" US_Spanish, "fr-CA" US_French, "en-GB" EU_English, beside "es" EU_Spanish, "fr" EU_French and
-// "en-US" US_English_Final (issue #12: the first three weren't offered). Portuguese and Russian have no text of their
-// own there (EU_English), and "zh-TW" / "zh-Hans" are the folders of "zh-Hant" / "zh-CN" again: not offered.
-const char *const g_language_codes[N_LANGUAGES] = {"auto", "ja", "en-US", "en-GB", "es-419", "es", "fr-CA", "fr", "de",
-                                                   "it", "nl", "ko", "zh-CN", "zh-Hant"};
-const char *const g_language_names[N_LANGUAGES] = {"Auto", "Japanese", "English (US)", "English (UK)",
+// The languages both games have text for (romfs: UsEnglish, EuEnglish, UsSpanish ...), as the Switch codes them
+const char *const g_language_codes[N_LANGUAGES] = {"auto", "ja", "en-US", "en-GB", "es-419", "es", "fr-CA", "fr", "pt-BR",
+                                                   "de", "it", "nl", "ko", "zh-Hans", "zh-Hant"};
+const char *const g_language_names[N_LANGUAGES] = {"Automatic", "Japanese", "English (US)", "English (UK)",
                                                    "Spanish (Latin America)", "Spanish (Spain)", "French (Canada)",
-                                                   "French (France)", "German", "Italian", "Dutch", "Korean",
-                                                   "Chinese (Simplified)", "Chinese (Traditional)"};
+                                                   "French (France)", "Portuguese (Brazil)", "German", "Italian", "Dutch",
+                                                   "Korean", "Chinese (Simplified)", "Chinese (Traditional)"};
 
-// LANG_AUTO: the host's own language (LANG=es_ES.UTF-8 -> es, es_MX -> es-419), en-US when it is none of the game's.
-// Linux only:
-// macOS / Windows apps get no locale variables from the system, so Auto is English there (pick one in settings).
+// Automatic: the first of the computer's languages that the games have, else English
 static const char *host_language(void) {
-#ifndef __linux__
-    return "en-US";
-#endif
-    const char *e = getenv("LC_ALL");
-    if (!e || !*e) e = getenv("LC_MESSAGES");
-    if (!e || !*e) e = getenv("LANG");
-    if (!e || !*e || !strcmp(e, "C") || !strcmp(e, "POSIX")) return "en-US";
-    char l[8] = {0};
-    size_t n = 0;
-    for (const char *p = e; *p && *p != '.' && *p != '@' && *p != '_' && n < sizeof l - 1; p++) l[n++] = *p;
-    static const struct { const char *loc, *code; } map[] = {{"ja", "ja"}, {"ko", "ko"}, {"nl", "nl"}, {"de", "de"},
-                                                             {"it", "it"}, {"fr", "fr"}, {"es", "es"}};
-    const char *region = e[n] == '_' ? e + n + 1 : "";  // (ES, MX, CA, ...)
-    if (!strcmp(l, "es") && *region && strncmp(region, "ES", 2)) return "es-419";
-    if (!strcmp(l, "fr") && !strncmp(region, "CA", 2)) return "fr-CA";
-    if (!strcmp(l, "en") && !strncmp(region, "GB", 2)) return "en-GB";
-    for (size_t i = 0; i < sizeof map / sizeof *map; i++)
-        if (!strcmp(l, map[i].loc)) return map[i].code;
-    if (!strcmp(l, "zh")) return e[n] == '_' && (e[n + 1] == 'T' || e[n + 1] == 'H') ? "zh-Hant" : "zh-CN";  // (TW / HK)
-    return "en-US";
+    static const char *is;
+    if (is) return is;
+    int n = 0;
+    SDL_Locale **l = SDL_GetPreferredLocales(&n);
+    for (int i = 0; l && i < n && !is; i++) {
+        const char *lang = l[i]->language, *at = l[i]->country ? l[i]->country : "";
+        if (!strcmp(lang, "en")) is = !strcmp(at, "US") || !*at || !strcmp(at, "CA") ? "en-US" : "en-GB";
+        else if (!strcmp(lang, "es")) is = !*at || !strcmp(at, "ES") ? "es" : "es-419";
+        else if (!strcmp(lang, "fr")) is = !strcmp(at, "CA") ? "fr-CA" : "fr";
+        else if (!strcmp(lang, "pt")) is = "pt-BR";
+        else if (!strcmp(lang, "zh")) is = !strcmp(at, "TW") || !strcmp(at, "HK") || !strcmp(at, "MO") ? "zh-Hant" : "zh-Hans";
+        else for (int k = 1; k < N_LANGUAGES && !is; k++) if (!strcmp(lang, g_language_codes[k])) is = g_language_codes[k];
+    }
+    SDL_free(l);
+    return is = is ? is : "en-US";
 }
-
 const char *settings_language(void) {
     int i = g_settings.language;
     return i > LANG_AUTO && i < N_LANGUAGES ? g_language_codes[i] : host_language();
@@ -177,260 +85,72 @@ bool settings_on_steam_deck(void) {
 #endif
 }
 
-// The Deck's screen is 1280 x 800, the picture filling it (16:10: taller views). Measured on the user's Deck (2026-12-05,
-// Rogueport Sublevel Three, uncapped): 104 fps at Match display without anti-aliasing, 66 fps from 1080 lines with SMAA.
-// Performance takes the first at 60 fps; Quality the second, with the texture filtering up too - at 30 fps until the
-// shaders were translated as blocks and loops (2026-12-07): from 1080 lines with SMAA and 16x filtering it ran 85 fps
-// uncapped there (61 in the title screen's demo, the heaviest scene seen), so 60 now. From 900 lines since the 3D is drawn
-// at the picture's lines (textures.c scene_stretch): 1080 lines had meant 900 of the 3D, the same as this.
-void settings_steam_deck_preset(int which) {
-    bool q = which == DECK_QUALITY;
-    g_settings.frame_rate = 60;
-    g_settings.res_mode = q ? RES_FIXED : RES_MATCH;
-    if (q) g_settings.res_lines = 900;
-    g_settings.upscaler = UPSCALE_FSR1;
-    g_settings.antialias = q ? AA_SMAA : AA_OFF;
-    g_settings.aniso = q ? 16 : 4;
-    LOG("[settings] Steam Deck preset: %s\n", q ? "Quality (60 fps, 900 lines, SMAA)" : "Performance (60 fps, Match display)");
-}
-bool settings_steam_deck_preset_is(int which) {
-    bool q = which == DECK_QUALITY;
-    return g_settings.frame_rate == 60 && g_settings.res_mode == (q ? RES_FIXED : RES_MATCH) &&
-           (!q || g_settings.res_lines == 900) && g_settings.upscaler == UPSCALE_FSR1 &&
-           g_settings.antialias == (q ? AA_SMAA : AA_OFF) && g_settings.aniso == (q ? 16 : 4);
-}
-
-const char *settings_language_name(void) {
-    const char *c = settings_language();
-    for (int i = 0; i < N_LANGUAGES; i++)
-        if (!strcmp(c, g_language_codes[i])) return g_language_names[i];
-    return "English (US)";
-}
-
 static void log_settings(bool all);
+
+// One value in its range (not a number, or outside: the nearest end)
+static float within(float v, float lo, float hi) { return v >= lo ? v <= hi ? v : hi : lo; }
+static int one_of(const char *val, const char *const *names, int n) {
+    for (int i = 0; i < n; i++) if (!strcmp(val, names[i])) return i;
+    return 0;
+}
+static const char *const k_vsync[] = {"mailbox", "fifo", "fifo_relaxed", "immediate"}, *const k_tilt[] = {"no_gyro", "always", "never"},
+                  *const k_speakers[SPEAKERS_COUNT] = {"auto", "stereo", "5.1", "7.1"}, *const k_face[FACE_COUNT] = {"labels", "nintendo"};
 
 void settings_load(void) {
     static bool loaded;
     if (loaded) return;
     loaded = true;
-    FILE *f = fopen(SETTINGS_FILE, "r");
-    // larecomp.ini until 2026-10-25: renamed, then saved again below (without Link's Awakening's keys)
-    bool migrated = !f && !getenv("LARECOMP_SETTINGS") && rename("larecomp.ini", SETTINGS_FILE) == 0;
-    if (migrated) {
-        LOG("[settings] larecomp.ini renamed to %s\n", SETTINGS_FILE);
-        f = fopen(SETTINGS_FILE, "r");
-    }
-    if (!f) {  // (a first start: on a Steam Deck its Performance preset)
-        if (settings_on_steam_deck()) settings_steam_deck_preset(DECK_PERFORMANCE);
-        log_settings(true);
-        return;
-    }
-    char line[4400];  // (mods_order / mods_disabled: lists of folder names)
-    bool tip_key = false;
+    Settings *s = &g_settings;
+    FILE *f = fopen(settings_file(), "r");
+    if (!f) { log_settings(true); return; }  // (a first start)
+    char line[2200];
     for (bool first = true; fgets(line, sizeof line, f); first = false) {
-        char key[64];
-        char val[4200] = "";
-        // (a file saved by an editor as "UTF-8 with BOM": the mark hid the first line's key)
-        const char *p = first && !memcmp(line, "\xEF\xBB\xBF", 3) ? line + 3 : line;
-        if (sscanf(p, " %63[^= ] = %4199[^\n]", key, val) < 1) continue;
-        // (a hand-edited file's Windows line ends: the file is read as bytes, "original\r" didn't match "original")
-        for (size_t n = strnlen(val, sizeof val); n && (val[n - 1] == '\r' || val[n - 1] == ' '); n--) val[n - 1] = 0;
-        // (keys only Link's Awakening had - cheats, randomizer, cosmetics... - fall through to the bindings, unread)
-        if (!strcmp(key, "aspect")) g_settings.aspect = !strcmp(val, "original") ? ASPECT_ORIGINAL : ASPECT_UNLOCKED;
-        else if (!strcmp(key, "hud")) g_settings.hud = !strcmp(val, "middle") ? HUD_MIDDLE : !strcmp(val, "21:9") ? HUD_21_9 : HUD_EDGES;
-        else if (!strcmp(key, "pause")) g_settings.pause = !strcmp(val, "middle") ? PAUSE_MIDDLE : PAUSE_FILL;
-        else if (!strcmp(key, "ui")) g_settings.ui = !strcmp(val, "stretched") ? UI_STRETCHED : UI_FITTED;
-        else if (!strcmp(key, "fullscreen")) g_settings.fullscreen = atoi(val) != 0;
-        else if (!strcmp(key, "volume")) g_settings.volume = (float)atof(val);
-        else if (!strcmp(key, "reverb")) g_settings.reverb = atoi(val) != 0;
-        else if (!strcmp(key, "speakers"))  // ("auto" or anything unknown: Auto)
-            g_settings.speakers = !strcmp(val, "stereo") ? SPEAKERS_STEREO : !strcmp(val, "5.1") ? SPEAKERS_51
-                                : !strcmp(val, "7.1") ? SPEAKERS_71 : SPEAKERS_AUTO;
-        else if (!strcmp(key, "rumble")) g_settings.rumble = atoi(val) != 0;
-        else if (!strcmp(key, "rumble_strength")) g_settings.rumble_strength = (float)atof(val);
-        else if (!strcmp(key, "hd_rumble")) g_settings.hd_rumble = atoi(val) != 0;
-        else if (!strcmp(key, "deadzone_left")) g_settings.deadzone[0] = (float)atof(val);
-        else if (!strcmp(key, "deadzone_right")) g_settings.deadzone[1] = (float)atof(val);
-        else if (!strcmp(key, "left_stick_straight"))
-            g_settings.straight_deg = atoi(val) < 0 ? 0 : atoi(val) > STRAIGHT_MAX ? STRAIGHT_MAX : atoi(val);
-        else if (!strcmp(key, "movie_audio")) g_settings.movie_audio = atoi(val) != 0;
-        else if (!strcmp(key, "show_fps")) g_settings.show_fps = atoi(val) != 0;
-        else if (!strcmp(key, "frame_rate")) { int r = atoi(val); g_settings.frame_rate = r >= 60 && r <= 480 ? r : 60; }
-        else if (!strcmp(key, "mod_lod")) g_settings.mod_lod = atoi(val) != 0;
-        else if (!strcmp(key, "mod_res"))  // (8K not yet: the game stops in the Glitz Pit - menu.mm)
-            g_settings.mod_res = atoi(val) >= 0 && atoi(val) < GAME_RES_N && atoi(val) != GAME_RES_8K ? atoi(val) : 0;
-        else if (!strcmp(key, "mod_light_fix")) g_settings.mod_light_fix = atoi(val) != 0;
-        else if (!strcmp(key, "color_filter")) g_settings.color_filter = atoi(val) != 0;
-        else if (!strcmp(key, "game_sharpening")) g_settings.sharpening = atoi(val) != 0;
-        else if (!strcmp(key, "fine_lighting")) g_settings.fine_lighting = atoi(val) != 0;
-        else if (!strcmp(key, "fast_text")) g_settings.fast_text = atoi(val) != 0;
-        else if (!strcmp(key, "skip_cutscenes")) g_settings.skip_cutscenes = atoi(val) != 0;
-        else if (!strcmp(key, "easy_superguard")) g_settings.easy_superguard = atoi(val) != 0;
-        else if (!strcmp(key, "run_fast")) g_settings.run_fast = atoi(val) == 150 || atoi(val) == 200 ? atoi(val) : 100;
-        else if (!strcmp(key, "cheat_999")) g_settings.cheat_999 = atoi(val) != 0;
-        else if (!strcmp(key, "vsync")) {  // (before vsync_mode, which says more, when it's there)
-            g_settings.vsync = atoi(val) != 0;
-            g_settings.vsync_mode = g_settings.vsync ? VSYNC_MAILBOX : VSYNC_IMMEDIATE;
+        char key[64], val[2100] = "";
+        const char *p = first && !memcmp(line, "\xEF\xBB\xBF", 3) ? line + 3 : line;  // (an editor's UTF-8 mark)
+        if (sscanf(p, " %63[^= ] = %2099[^\n]", key, val) < 1) continue;
+        for (size_t n = strlen(val); n && (val[n - 1] == '\r' || val[n - 1] == ' '); n--) val[n - 1] = 0;
+        const int n = atoi(val);
+        const float v = (float)atof(val);
+#define KEY(k) else if (!strcmp(key, k))
+        if (key[0] == '#') continue;
+        KEY("aspect") s->aspect = strcmp(val, "original") ? ASPECT_UNLOCKED : ASPECT_ORIGINAL;
+        KEY("fullscreen") s->fullscreen = n != 0;
+        KEY("resolution") {  // match, 75%, 50%, <lines>p
+            s->res_mode = !strcmp(val, "75%") ? RES_Q75 : !strcmp(val, "50%") ? RES_Q50 : n >= 360 && n <= 8640 ? RES_FIXED : RES_MATCH;
+            if (s->res_mode == RES_FIXED) s->res_lines = n;
         }
-        else if (!strcmp(key, "vsync_mode")) {
-            g_settings.vsync_mode = !strcmp(val, "fifo") ? VSYNC_FIFO : !strcmp(val, "fifo_relaxed") ? VSYNC_FIFO_RELAXED
-                                  : !strcmp(val, "immediate") ? VSYNC_IMMEDIATE : VSYNC_MAILBOX;
-            g_settings.vsync = g_settings.vsync_mode != VSYNC_IMMEDIATE;
-        }
-        else if (!strcmp(key, "gpu_max_clocks")) g_settings.gpu_max_clocks = atoi(val) != 0;
-
-        else if (!strcmp(key, "preload_shaders")) g_settings.preload_shaders = atoi(val) != 0;
-        else if (!strcmp(key, "texture_mods")) g_settings.texture_mods = atoi(val) != 0;
-        else if (!strcmp(key, "dump_textures")) g_settings.dump_textures = atoi(val) != 0;
-        else if (!strcmp(key, "mods_order")) snprintf(g_settings.mods_order, sizeof g_settings.mods_order, "%s", val);
-        else if (!strcmp(key, "mods_disabled")) snprintf(g_settings.mods_disabled, sizeof g_settings.mods_disabled, "%s", val);
-        else if (!strcmp(key, "cheats_on")) snprintf(g_settings.cheats_on, sizeof g_settings.cheats_on, "%s", val);
-        else if (!strcmp(key, "hdr")) g_settings.hdr = atoi(val) != 0;
-        else if (!strcmp(key, "hdr_peak_nits")) g_settings.hdr_peak = atoi(val);
-        else if (!strcmp(key, "hdr_paper_white_nits")) g_settings.hdr_paper = atoi(val);
-        else if (!strcmp(key, "hdr_wide_color")) g_settings.hdr_wide = atoi(val);
-        else if (!strcmp(key, "hdr_hud_brightness")) g_settings.hdr_hud = atoi(val);
-        else if (!strcmp(key, "fov")) g_settings.fov = atoi(val) < FOV_MIN ? FOV_MIN : atoi(val) > FOV_MAX ? FOV_MAX : atoi(val);
-        else if (!strcmp(key, "weapon_fov"))
-            g_settings.weapon_fov = atoi(val) < FOV_MIN ? FOV_MIN : atoi(val) > FOV_MAX ? FOV_MAX : atoi(val);
-        else if (!strcmp(key, "skippable_cutscenes")) g_settings.skippable_cutscenes = atoi(val) != 0;
-        else if (!strcmp(key, "crosshair")) g_settings.crosshair = atoi(val) != 0;
-        else if (!strcmp(key, "hint_on_l3")) g_settings.hint_on_l3 = atoi(val) != 0;
-        else if (!strcmp(key, "hint_seconds")) g_settings.hint_seconds = g_hint_waits[settings_hint_wait_index(atoi(val))];
-        else if (!strcmp(key, "hint_minutes"))  // (before 2026-10-29: whole minutes)
-            g_settings.hint_seconds = g_hint_waits[settings_hint_wait_index(atoi(val) * 60)];
-        else if (!strcmp(key, "infinite_energy")) g_settings.inf_energy = atoi(val) != 0;
-        else if (!strcmp(key, "infinite_missiles")) g_settings.inf_missiles = atoi(val) != 0;
-        else if (!strcmp(key, "infinite_power_bombs")) g_settings.inf_power_bombs = atoi(val) != 0;
-        else if (!strcmp(key, "unlock_hard")) g_settings.unlock_hard = atoi(val) != 0;
-        else if (!strcmp(key, "wiimote")) g_settings.wiimote = atoi(val) != 0;
-        else if (!strcmp(key, "wiimote_mid")) sscanf(val, "%f %f", &g_settings.wiimote_mid[0], &g_settings.wiimote_mid[1]);
-        else if (!strcmp(key, "wiimote_area")) g_settings.wiimote_area = (float)atof(val);
-        else if (!strcmp(key, "wiimote_smooth")) g_settings.wiimote_smooth = (float)atof(val);
-        else if (!strcmp(key, "gyro")) g_settings.gyro = atoi(val) != 0;
-        else if (!strcmp(key, "stick_tilt")) { int v = atoi(val); g_settings.stick_tilt = v >= 0 && v <= 2 ? v : 0; }
-        else if (!strcmp(key, "stick_pointer")) g_settings.stick_pointer = atoi(val) != 0;
-        else if (!strcmp(key, "stick_pointer_speed")) {
-            float v = (float)atof(val);
-            g_settings.stick_pointer_speed = v >= 25 && v <= 400 ? v : 100;
-        }
-        else if (!strcmp(key, "mouse_aim")) g_settings.mouse_aim = atoi(val) != 0;
-        else if (!strcmp(key, "mouse_sens")) g_settings.mouse_sens = (float)atof(val);
-        else if (!strcmp(key, "mouse_invert")) g_settings.mouse_invert = atoi(val) != 0;
-        else if (!strcmp(key, "mouse_flick_jump")) g_settings.mouse_flick_jump = atoi(val) != 0;
-        else if (!strcmp(key, "keyboard_only")) g_settings.keyboard_only = atoi(val) != 0;
-        else if (!strcmp(key, "key_turn_ease")) g_settings.key_turn_ease = (float)atof(val);
-        else if (!strcmp(key, "flick_stick")) g_settings.flick_stick = atoi(val) != 0;
-        else if (!strcmp(key, "legacy_sticks")) g_settings.legacy_sticks = atoi(val) != 0;
-        else if (!strcmp(key, "swap_map_sticks")) g_settings.swap_map_sticks = atoi(val) != 0;
-        else if (!strcmp(key, "invert_map_x")) g_settings.invert_map_x = atoi(val) != 0;
-        else if (!strcmp(key, "invert_map_y")) g_settings.invert_map_y = atoi(val) != 0;
-        else if (!strcmp(key, "steam_controller_direct")) g_settings.steam_controller_direct = atoi(val) != 0;
-        else if (!strcmp(key, "resolution")) {  // match / dynamic / 75% / 50% / 25% / <lines>p / 4k / 8k (LAS: 1x-8x)
-            int n = atoi(val);
-            size_t l = strlen(val);
-            char unit = l ? (char)(val[l - 1] | 0x20) : 0;
-            g_settings.res_mode = !strcmp(val, "dynamic") ? RES_DYNAMIC : (!strcmp(val, "75%") || !strcmp(val, "67%")) ? RES_Q75 :
-                                  !strcmp(val, "50%") ? RES_Q50 : !strcmp(val, "25%") ? RES_Q25 :
-                                  n > 0 && (unit == 'p' || unit == 'k' || unit == 'x') ? RES_FIXED : RES_MATCH;
-            if (g_settings.res_mode == RES_FIXED)
-                g_settings.res_lines = res_snap(unit == 'p' ? n : unit == 'k' ? n * 540 : n * 1080);
-        }
-        else if (!strcmp(key, "upscaler")) {  // (fsr1, LAS's metalfx; "dlss": an early DLSS build's, the checkbox now)
-            static const struct { const char *n; int v; } up[] = {
-                {"bilinear", UPSCALE_BILINEAR}, {"fsr3", UPSCALE_FSR3}, {"fsr4", UPSCALE_FSR4}, {"nearest", UPSCALE_NEAREST},
-                {"bicubic", UPSCALE_BICUBIC}, {"zero_tangent", UPSCALE_ZERO_TANGENT}, {"bspline", UPSCALE_BSPLINE},
-                {"mitchell", UPSCALE_MITCHELL}, {"spline16", UPSCALE_SPLINE16}, {"gaussian", UPSCALE_GAUSSIAN},
-                {"lanczos", UPSCALE_LANCZOS}, {"area", UPSCALE_AREA}};
-            g_settings.upscaler = UPSCALE_FSR1;
-            for (unsigned i = 0; i < sizeof up / sizeof up[0]; i++) if (!strcmp(val, up[i].n)) g_settings.upscaler = up[i].v;
-            if (!strcmp(val, "dlss")) g_settings.dlss = true;
-        }
-        else if (!strcmp(key, "dlss")) g_settings.dlss = atoi(val) != 0;
-        else if (!strcmp(key, "renderer"))
-            g_settings.renderer = !strcmp(val, "vulkan") ? RENDERER_VULKAN : !strcmp(val, "opengl") ? RENDERER_OPENGL : RENDERER_AUTO;
-        else if (!strcmp(key, "aniso")) { int a = atoi(val); g_settings.aniso = a >= 16 ? 16 : a >= 8 ? 8 : a >= 4 ? 4 : a >= 2 ? 2 : 0; }
-        else if (!strcmp(key, "antialias"))
-            g_settings.antialias = !strcmp(val, "off") ? AA_OFF : !strcmp(val, "fxaa") ? AA_FXAA : AA_SMAA;
-        else if (!strcmp(key, "gamma")) {
-            float g = (float)atof(val);
-            g_settings.gamma = g >= GAMMA_MIN && g <= GAMMA_MAX ? g : 1.0f;
-        }
-        else if (!strcmp(key, "fsr_sharpness")) g_settings.fsr_sharpness = atoi(val) < 0 ? 0 : atoi(val) > 100 ? 100 : atoi(val);
-        // (before the bind_pad_* lines, which settings_save writes last: they're the differences from its defaults)
-        else if (!strcmp(key, "face_buttons")) {  // (anything else: labels)
-            int m = FACE_LABELS;
-            for (int i = 0; i < FACE_COUNT; i++)
-                if (!strcmp(val, g_face_names[i])) m = i;
-            bind_load_face_buttons(m);
-        }
-        // (v0.0.6 and older: "face_layout = nintendo" was its default, written by every save - the labels now; its
-        // "xbox", chosen, stays)
-        else if (!strcmp(key, "face_layout")) { if (!strcmp(val, "xbox")) bind_load_face_buttons(FACE_XBOX); }
-        else if (!strcmp(key, "gamecube_layout"))  // (anything else: auto)
-            g_settings.gamecube = !strcmp(val, "off") ? GC_LAYOUT_OFF : !strcmp(val, "on") ? GC_LAYOUT_ON : GC_LAYOUT_AUTO;
-        else if (!strcmp(key, "gamecube_prev_scheme")) g_settings.gc_prev_scheme = atoi(val) >= 0 && atoi(val) < 16 ? atoi(val) : -1;
-        else if (!strcmp(key, "button_icons")) {  // (anything else: auto)
-            g_settings.button_icons = ICONS_AUTO;
-            for (int i = 0; i < ICONS_COUNT; i++)
-                if (!strcmp(val, g_icons_names[i])) g_settings.button_icons = i;
-        }
-        else if (!strcmp(key, "suit_colors")) {  // (anything else: original)
-            g_settings.suit_style = SUIT_ORIGINAL;
-            for (int i = 0; i < SUIT_STYLES; i++)
-                if (!strcmp(val, g_suit_style_names[i])) g_settings.suit_style = i;
-            // (Patriot, "american" its first day: on branch suit-patriot-image - the player's own colors instead)
-            if (!strcmp(val, "patriot") || !strcmp(val, "american")) g_settings.suit_style = SUIT_CUSTOM;
-        }
-        else if (!strcmp(key, "suit_helmet")) g_settings.suit_helmet = suit_color_index(val, SUIT_COLOR_BLUE);
-        else if (!strcmp(key, "suit_armor")) g_settings.suit_armor = suit_color_index(val, SUIT_COLOR_RED);
-        else if (!strcmp(key, "suit_body")) g_settings.suit_body = suit_color_index(val, SUIT_COLOR_WHITE);
-        else if (!strcmp(key, "language")) {  // ("auto" or one of the game's codes; anything else: auto)
-            g_settings.language = LANG_AUTO;
-            if (!strcmp(val, "zh-TW")) strcpy(val, "zh-Hant");  // (an older version's Traditional Chinese)
-            for (int i = 1; i < N_LANGUAGES; i++)
-                if (!strcmp(val, g_language_codes[i])) g_settings.language = i;
-        }
-        else if (!strcmp(key, "menu_tip_seen")) g_settings.menu_tip_seen = atoi(val) != 0, tip_key = true;
-        else if (!strcmp(key, "last_game")) g_settings.last_game = atoi(val) == 1;
-        else if (!strcmp(key, "check_updates")) g_settings.check_updates = atoi(val) != 0;
-        else if (!strcmp(key, "setup_all_cores")) g_settings.setup_all_cores = atoi(val) != 0;
-        else if (!strcmp(key, "discord_status")) g_settings.discord = atoi(val) != 0;
-        else if (!strcmp(key, "achievements")) g_settings.achievements = atoi(val) != 0;
-        else if (!strcmp(key, "achievement_popups")) g_settings.ach_popups = atoi(val) != 0;
-        else if (!strcmp(key, "completion_hidden")) g_settings.completion_hidden = atoi(val) != 0;
-        else bind_settings_load(key, val);  // bind_pad_* / bind_key_*: runtime/hle/bindings.c
+        KEY("frame_rate") s->frame_rate = n >= 60 && n <= 480 ? n : 60;
+        KEY("vsync") s->vsync_mode = one_of(val, k_vsync, 4);
+        KEY("show_fps") s->show_fps = n != 0;
+        KEY("volume") s->volume = within(v, 0, 1);
+        KEY("reverb") s->reverb = n != 0;
+        KEY("speakers") s->speakers = one_of(val, k_speakers, SPEAKERS_COUNT);
+        KEY("deadzone_left") s->deadzone[0] = within(v, 0, DEADZONE_MAX);
+        KEY("deadzone_right") s->deadzone[1] = within(v, 0, DEADZONE_MAX);
+        KEY("face_buttons") s->face_buttons = one_of(val, k_face, FACE_COUNT);
+        KEY("rumble") s->rumble = n != 0;
+        KEY("rumble_strength") s->rumble_strength = within(v, 0, RUMBLE_STRENGTH_MAX);
+        KEY("hd_rumble") s->hd_rumble = n != 0;
+        KEY("gyro") s->gyro = n != 0;
+        KEY("stick_pointer") s->stick_pointer = n != 0;
+        KEY("stick_pointer_speed") s->stick_pointer_speed = within(v, 25, 400);
+        KEY("stick_tilt") s->stick_tilt = one_of(val, k_tilt, 3);
+        KEY("steam_controller_direct") s->steam_controller_direct = n != 0;
+        KEY("wiimote") s->wiimote = n != 0;
+        KEY("wiimote_mid") sscanf(val, "%f %f", &s->wiimote_mid[0], &s->wiimote_mid[1]);
+        KEY("wiimote_area") s->wiimote_area = within(v, 0.2f, 1);
+        KEY("wiimote_smooth") s->wiimote_smooth = within(v, 0, 0.9f);
+        KEY("language") s->language = one_of(val, g_language_codes, N_LANGUAGES);
+        KEY("last_game") s->last_game = n == 1;
+        KEY("check_updates") s->check_updates = n != 0;
+        KEY("mods_order") snprintf(s->mods_order, sizeof s->mods_order, "%s", val);
+        KEY("mods_disabled") snprintf(s->mods_disabled, sizeof s->mods_disabled, "%s", val);
+        else bind_settings_load(key, val);  // (bind_pad_*, bind_key_*: runtime/hle/bindings.c)
+#undef KEY
     }
     fclose(f);
-    if (!tip_key) g_settings.menu_tip_seen = true;  // (a settings file from before the note: not a first launch)
-    if (g_settings.volume < 0) g_settings.volume = 0;
-    if (g_settings.volume > 2) g_settings.volume = 2;
-    if (!(g_settings.rumble_strength >= 0)) g_settings.rumble_strength = 0;  // (NaN too)
-    if (g_settings.rumble_strength > RUMBLE_STRENGTH_MAX) g_settings.rumble_strength = RUMBLE_STRENGTH_MAX;
-    for (int i = 0; i < 2; i++) {
-        if (!(g_settings.deadzone[i] >= 0)) g_settings.deadzone[i] = 0;
-        if (g_settings.deadzone[i] > DEADZONE_MAX) g_settings.deadzone[i] = DEADZONE_MAX;
-    }
-    if (!(g_settings.mouse_sens >= MOUSE_SENS_MIN)) g_settings.mouse_sens = MOUSE_SENS_MIN;  // (NaN too)
-    if (g_settings.mouse_sens > MOUSE_SENS_MAX) g_settings.mouse_sens = MOUSE_SENS_MAX;
-    if (!(g_settings.key_turn_ease >= 0)) g_settings.key_turn_ease = 0;  // (NaN too)
-    if (g_settings.key_turn_ease > KEY_EASE_MAX) g_settings.key_turn_ease = KEY_EASE_MAX;
-    bind_keyboard_only_set(g_settings.keyboard_only);  // (its bindings in play: runtime/hle/bindings.c)
-    if (!(g_settings.wiimote_area >= 0.2f)) g_settings.wiimote_area = 0.2f;  // (NaN too)
-    if (g_settings.wiimote_area > 1) g_settings.wiimote_area = 1;
-    if (!(g_settings.wiimote_smooth >= 0)) g_settings.wiimote_smooth = 0;
-    if (g_settings.wiimote_smooth > 0.9f) g_settings.wiimote_smooth = 0.9f;
-    if (g_settings.hdr_peak < HDR_PEAK_MIN) g_settings.hdr_peak = HDR_PEAK_MIN;
-    if (g_settings.hdr_peak > HDR_PEAK_MAX) g_settings.hdr_peak = HDR_PEAK_MAX;
-    if (g_settings.hdr_paper < HDR_PAPER_MIN) g_settings.hdr_paper = HDR_PAPER_MIN;
-    if (g_settings.hdr_paper > HDR_PAPER_MAX) g_settings.hdr_paper = HDR_PAPER_MAX;
-    if (g_settings.hdr_wide < 0) g_settings.hdr_wide = 0;
-    if (g_settings.hdr_wide > HDR_WIDE_MAX) g_settings.hdr_wide = HDR_WIDE_MAX;
-    if (g_settings.hdr_hud < HDR_HUD_MIN) g_settings.hdr_hud = HDR_HUD_MIN;
-    if (g_settings.hdr_hud > HDR_HUD_MAX) g_settings.hdr_hud = HDR_HUD_MAX;
-    LOG("[settings] loaded %s\n", SETTINGS_FILE);
+    LOG("[settings] loaded %s\n", settings_file());
     log_settings(true);
-    if (migrated) settings_save();
 }
 
 // The settings as novarecomp.ini has them, written through put: to the file, or to a buffer (Out.s) for the log
@@ -448,127 +168,31 @@ static void put(void *ctx, const char *fmt, ...) {
 }
 
 static void write_settings(void *o) {
-    put(o, "# NovaRecomp settings (edited from the in-game menu: F1, or L3+R3 on a controller)\n");
-    put(o, "aspect = %s\n", g_settings.aspect == ASPECT_ORIGINAL ? "original" : "unlocked");
-    put(o, "hud = %s\n", g_settings.hud == HUD_MIDDLE ? "middle" : g_settings.hud == HUD_21_9 ? "21:9" : "edges");
-    put(o, "pause = %s\n", g_settings.pause == PAUSE_MIDDLE ? "middle" : "fill");
-    put(o, "ui = %s\n", g_settings.ui == UI_STRETCHED ? "stretched" : "fitted");
-    put(o, "fullscreen = %d\n", g_settings.fullscreen);
-    put(o, "volume = %.2f\n", g_settings.volume);
-    put(o, "reverb = %d\n", g_settings.reverb);
-    static const char *const speakers[SPEAKERS_COUNT] = {"auto", "stereo", "5.1", "7.1"};
-    put(o, "speakers = %s\n", speakers[(unsigned)g_settings.speakers < SPEAKERS_COUNT ? g_settings.speakers : 0]);
-    put(o, "rumble = %d\nrumble_strength = %.2f\nhd_rumble = %d\n", g_settings.rumble, g_settings.rumble_strength,
-            g_settings.hd_rumble);
-    put(o, "deadzone_left = %.2f\ndeadzone_right = %.2f\n", g_settings.deadzone[0], g_settings.deadzone[1]);
-    put(o, "left_stick_straight = %d\n", g_settings.straight_deg);
-    put(o, "movie_audio = %d\n", g_settings.movie_audio);
-    put(o, "show_fps = %d\n", g_settings.show_fps);
-    put(o, "frame_rate = %d\n", g_settings.frame_rate);
-    put(o, "mod_res = %d\n", g_settings.mod_res);
-    put(o, "mod_lod = %d\nmod_light_fix = %d\ncolor_filter = %d\ngame_sharpening = %d\nfine_lighting = %d\n", g_settings.mod_lod,
-        g_settings.mod_light_fix, g_settings.color_filter, g_settings.sharpening, g_settings.fine_lighting);
-    put(o, "fast_text = %d\nskip_cutscenes = %d\neasy_superguard = %d\ncheat_999 = %d\n", g_settings.fast_text,
-        g_settings.skip_cutscenes, g_settings.easy_superguard, g_settings.cheat_999);
-    put(o, "run_fast = %d\n", g_settings.run_fast == 150 || g_settings.run_fast == 200 ? g_settings.run_fast : 100);
-    {
-        static const char *const vm[] = {"mailbox", "fifo", "fifo_relaxed", "immediate"};
-        put(o, "vsync = %d\nvsync_mode = %s\n", g_settings.vsync, vm[g_settings.vsync_mode & 3]);
-        put(o, "gpu_max_clocks = %d\n", g_settings.gpu_max_clocks);
-    }
-    put(o, "preload_shaders = %d\n", g_settings.preload_shaders);
-    put(o, "texture_mods = %d\ndump_textures = %d\n", g_settings.texture_mods, g_settings.dump_textures);
-    if (g_settings.mods_order[0]) put(o, "mods_order = %s\n", g_settings.mods_order);
-    if (g_settings.mods_disabled[0]) put(o, "mods_disabled = %s\n", g_settings.mods_disabled);
-    if (g_settings.cheats_on[0]) put(o, "cheats_on = %s\n", g_settings.cheats_on);
-    put(o, "hdr = %d\nhdr_peak_nits = %d\nhdr_paper_white_nits = %d\nhdr_wide_color = %d\nhdr_hud_brightness = %d\n",
-        g_settings.hdr, g_settings.hdr_peak, g_settings.hdr_paper, g_settings.hdr_wide, g_settings.hdr_hud);
-    put(o, "fov = %d\nweapon_fov = %d\nskippable_cutscenes = %d\ngyro = %d\n", g_settings.fov, g_settings.weapon_fov,
-            g_settings.skippable_cutscenes, g_settings.gyro);
-    put(o, "stick_pointer = %d\nstick_pointer_speed = %g\nstick_tilt = %d\n", g_settings.stick_pointer, g_settings.stick_pointer_speed, g_settings.stick_tilt);
-    put(o, "crosshair = %d\n", g_settings.crosshair);
-    put(o, "discord_status = %d\nachievements = %d\nachievement_popups = %d\ncompletion_hidden = %d\n", g_settings.discord,
-        g_settings.achievements, g_settings.ach_popups,
-        g_settings.completion_hidden);
-    put(o, "mouse_aim = %d\nmouse_sens = %.2f\nmouse_invert = %d\n", g_settings.mouse_aim, g_settings.mouse_sens,
-            g_settings.mouse_invert);
-    put(o, "mouse_flick_jump = %d\n", g_settings.mouse_flick_jump);
-    put(o, "keyboard_only = %d\nkey_turn_ease = %.2f\n", g_settings.keyboard_only, g_settings.key_turn_ease);
-    put(o, "flick_stick = %d\nlegacy_sticks = %d\nswap_map_sticks = %d\n", g_settings.flick_stick,
-            g_settings.legacy_sticks, g_settings.swap_map_sticks);
-    put(o, "invert_map_x = %d\ninvert_map_y = %d\n", g_settings.invert_map_x, g_settings.invert_map_y);
-    put(o, "hint_seconds = %d\nhint_on_l3 = %d\ninfinite_energy = %d\ninfinite_missiles = %d\ninfinite_power_bombs = %d\n",
-            g_settings.hint_seconds, g_settings.hint_on_l3, g_settings.inf_energy, g_settings.inf_missiles,
-            g_settings.inf_power_bombs);
-    put(o, "unlock_hard = %d\n", g_settings.unlock_hard);
-    put(o, "wiimote = %d\nwiimote_mid = %.4f %.4f\nwiimote_area = %.2f\nwiimote_smooth = %.2f\n", g_settings.wiimote,
-            g_settings.wiimote_mid[0], g_settings.wiimote_mid[1], g_settings.wiimote_area, g_settings.wiimote_smooth);
-    if (g_settings.steam_controller_direct) put(o, "steam_controller_direct = 1\n");  // (written only when set)
-    {
-        static const char *const up[] = {"bilinear", "fsr1", "fsr1", "fsr3", "fsr4", "nearest", "bicubic", "zero_tangent",
-                                         "bspline", "mitchell", "spline16", "gaussian", "lanczos", "area"};
-        int u = g_settings.upscaler;
-        put(o, "gamma = %.2f\n", g_settings.gamma);
-        put(o, "upscaler = %s\nfsr_sharpness = %d\n", u >= 0 && u <= UPSCALE_AREA ? up[u] : "fsr1", g_settings.fsr_sharpness);
-    }
-    put(o, "dlss = %d\n", g_settings.dlss);
-    put(o, "renderer = %s\n", g_settings.renderer == RENDERER_VULKAN ? "vulkan" : g_settings.renderer == RENDERER_OPENGL ? "opengl" : "auto");
-    put(o, "antialias = %s\n", g_settings.antialias == AA_SMAA ? "smaa" : g_settings.antialias == AA_FXAA ? "fxaa" : "off");
-    put(o, "aniso = %d\n", g_settings.aniso);
-    if (g_settings.res_mode == RES_DYNAMIC) put(o, "resolution = dynamic\n");
-    else if (g_settings.res_mode == RES_Q75) put(o, "resolution = 75%%\n");
-    else if (g_settings.res_mode == RES_Q25) put(o, "resolution = 25%%\n");
-    else if (g_settings.res_mode == RES_Q50) put(o, "resolution = 50%%\n");
-    else if (g_settings.res_mode == RES_FIXED) put(o, "resolution = %dp\n", g_settings.res_lines);
-    else put(o, "resolution = match\n");
-    put(o, "face_buttons = %s\n", g_face_names[g_settings.face_buttons >= 0 && g_settings.face_buttons < FACE_COUNT
-                                                         ? g_settings.face_buttons : FACE_LABELS]);
-    put(o, "button_icons = %s\n", g_icons_names[g_settings.button_icons >= 0 && g_settings.button_icons < ICONS_COUNT
-                                                         ? g_settings.button_icons : ICONS_AUTO]);
-    put(o, "gamecube_layout = %s\n", g_settings.gamecube == GC_LAYOUT_OFF ? "off" : g_settings.gamecube == GC_LAYOUT_ON ? "on" : "auto");
-    if (g_settings.gc_prev_scheme >= 0) put(o, "gamecube_prev_scheme = %d\n", g_settings.gc_prev_scheme);
-    put(o, "language = %s\n", g_language_codes[g_settings.language > LANG_AUTO && g_settings.language < N_LANGUAGES
-                                                     ? g_settings.language : LANG_AUTO]);
-    {
-        int st = g_settings.suit_style >= 0 && g_settings.suit_style < SUIT_STYLES ? g_settings.suit_style : SUIT_ORIGINAL;
-        char names[3][24];
-        const int idx[3] = {g_settings.suit_helmet, g_settings.suit_armor, g_settings.suit_body};
-        for (int k = 0; k < 3; k++) {  // (lower case: "sky blue")
-            snprintf(names[k], sizeof names[k], "%s", g_suit_color_names[idx[k] >= 0 && idx[k] < N_SUIT_COLORS ? idx[k] : 0]);
-            for (char *c = names[k]; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 32;
-        }
-        put(o, "suit_colors = %s\nsuit_helmet = %s\nsuit_armor = %s\nsuit_body = %s\n", g_suit_style_names[st], names[0],
-            names[1], names[2]);
-    }
-    put(o, "menu_tip_seen = %d\n", g_settings.menu_tip_seen);
-    put(o, "last_game = %d\n", g_settings.last_game);
-    put(o, "check_updates = %d\n", g_settings.check_updates);
-    put(o, "setup_all_cores = %d\n", g_settings.setup_all_cores);
+    const Settings *s = &g_settings;
+    put(o, "# NovaRecomp's settings (the menu edits them: F1, or Back + Start on a controller)\n");
+    put(o, "aspect = %s\nfullscreen = %d\n", s->aspect == ASPECT_ORIGINAL ? "original" : "unlocked", s->fullscreen);
+    if (s->res_mode == RES_FIXED) put(o, "resolution = %dp\n", s->res_lines);
+    else put(o, "resolution = %s\n", s->res_mode == RES_Q75 ? "75%" : s->res_mode == RES_Q50 ? "50%" : "match");
+    put(o, "frame_rate = %d\nvsync = %s\nshow_fps = %d\n", s->frame_rate, k_vsync[s->vsync_mode & 3], s->show_fps);
+    put(o, "volume = %.2f\nreverb = %d\nspeakers = %s\n", s->volume, s->reverb, k_speakers[s->speakers & 3]);
+    put(o, "deadzone_left = %.2f\ndeadzone_right = %.2f\nface_buttons = %s\n", s->deadzone[0], s->deadzone[1], k_face[s->face_buttons & 1]);
+    put(o, "rumble = %d\nrumble_strength = %.2f\nhd_rumble = %d\n", s->rumble, s->rumble_strength, s->hd_rumble);
+    put(o, "gyro = %d\nstick_pointer = %d\nstick_pointer_speed = %g\nstick_tilt = %s\n", s->gyro, s->stick_pointer, s->stick_pointer_speed,
+        k_tilt[s->stick_tilt % 3]);
+    if (s->steam_controller_direct) put(o, "steam_controller_direct = 1\n");
+    put(o, "wiimote = %d\nwiimote_mid = %.4f %.4f\nwiimote_area = %.2f\nwiimote_smooth = %.2f\n", s->wiimote, s->wiimote_mid[0], s->wiimote_mid[1],
+        s->wiimote_area, s->wiimote_smooth);
+    put(o, "language = %s\nlast_game = %d\ncheck_updates = %d\n", g_language_codes[(unsigned)s->language < N_LANGUAGES ? s->language : 0], s->last_game,
+        s->check_updates);
+    if (s->mods_order[0]) put(o, "mods_order = %s\n", s->mods_order);
+    if (s->mods_disabled[0]) put(o, "mods_disabled = %s\n", s->mods_disabled);
     bind_settings_save(put, o);
 }
 
 // The settings in the log (bug reports: what the player had set): all of them once, as "key value" pairs, then each
-// change as it's saved ("[settings] changed: fov 55 -> 90"). Not the window's own bookkeeping (the Wii Remote's
-// calibrated middle, the one-time tip), and not Metroid Prime's settings, which TTYD keeps in its file but has no rows
-// for and doesn't use: a reader would take them for TTYD's.
+// change as it's saved ("[settings] changed: frame_rate 60 -> 120"). Not the Wii Remote's calibrated middle.
 static char g_logged[16384];  // the ini text last logged
-static bool key_in(const char *key, size_t klen, const char *const *list, size_t n) {
-    for (size_t i = 0; i < n; i++)
-        if (strlen(list[i]) == klen && !strncmp(key, list[i], klen)) return true;
-    return false;
-}
-static bool logged_key(const char *key, size_t klen) {
-    static const char *const skip[] = {"wiimote_mid", "menu_tip_seen", "bind_keys"};
-    static const char *const prime[] = {
-        "fov", "weapon_fov", "skippable_cutscenes", "crosshair", "completion_hidden",
-        "mouse_aim", "mouse_sens", "mouse_invert", "mouse_flick_jump", "keyboard_only",
-        "key_turn_ease", "flick_stick", "legacy_sticks", "swap_map_sticks", "invert_map_x", "invert_map_y",
-        "hint_seconds", "hint_on_l3", "infinite_energy", "infinite_missiles", "infinite_power_bombs", "unlock_hard",
-        "wiimote", "wiimote_area", "wiimote_smooth", "gamecube_layout", "suit_colors", "suit_helmet", "suit_armor",
-        "suit_body"};
-    if (key_in(key, klen, skip, sizeof skip / sizeof *skip)) return false;
-    return PRIME_OPTIONS || !key_in(key, klen, prime, sizeof prime / sizeof *prime);
-}
+static bool logged_key(const char *key, size_t klen) { return klen != 11 || strncmp(key, "wiimote_mid", klen); }
 static void settings_text(char *buf, size_t cap) {
     Out o = {NULL, buf, 0, cap};
     buf[0] = 0;
@@ -625,8 +249,8 @@ static void log_settings(bool all) {
 }
 
 void settings_save(void) {
-    FILE *f = fopen(SETTINGS_FILE, "w");
-    if (!f) { LOG("[settings] cannot write %s\n", SETTINGS_FILE); return; }
+    FILE *f = fopen(settings_file(), "w");
+    if (!f) { LOG("[settings] cannot write %s\n", settings_file()); return; }
     Out o = {f};
     write_settings(&o);
     fclose(f);

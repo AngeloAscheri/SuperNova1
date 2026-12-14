@@ -98,7 +98,7 @@ static Page video(bool) {
                             [] {
                                 int m = g_settings.res_mode;
                                 if (m == RES_Q75) return 7;
-                                if (m == RES_Q50 || m == RES_Q25) return 8;
+                                if (m == RES_Q50) return 8;
                                 if (m == RES_FIXED) for (int i = 1; i < 7; i++) if (lines[i] == g_settings.res_lines) return i;
                                 return 0;
                             },
@@ -113,7 +113,7 @@ static Page video(bool) {
     p.rows.push_back(choice("V-Sync", "On: no tearing, shown as soon as can be. Strict: each picture waits its turn, the evenest when the frame rate is just your "
                             "display's. Off: the least delay, but it may tear.",
                             {"On", "Strict", "Off"}, [] { return g_settings.vsync_mode == VSYNC_IMMEDIATE ? 2 : g_settings.vsync_mode == VSYNC_FIFO ? 1 : 0; },
-                            [](int i) { g_settings.vsync_mode = i == 2 ? VSYNC_IMMEDIATE : i == 1 ? VSYNC_FIFO : VSYNC_MAILBOX; g_settings.vsync = i != 2; }));
+                            [](int i) { g_settings.vsync_mode = i == 2 ? VSYNC_IMMEDIATE : i == 1 ? VSYNC_FIFO : VSYNC_MAILBOX; }));
     p.rows.push_back(toggle("Show the frame rate", "Pictures a second, in the corner.", &g_settings.show_fps));
     return p;
 }
@@ -134,7 +134,7 @@ static Page controls(bool) {
     p.rows.push_back(toggle("Motion controls", "The controller's gyro points, tilts and spins, as a Joy-Con's does. Off if it drifts or the controller lies on a table.", &g_settings.gyro));
     p.rows.push_back(heading("Controller"));
     p.rows.push_back(choice("Face buttons", "By their labels: A is A wherever it is. As on a Switch: by place, A on the right. Xbox: A at the bottom.",
-                            {"By their labels", "As on a Switch", "As on an Xbox"}, [] { return g_settings.face_buttons; }, [](int i) { g_settings.face_buttons = i; }));
+                            {"By their labels", "As on a Switch"}, [] { return g_settings.face_buttons; }, [](int i) { g_settings.face_buttons = i; }));
     p.rows.push_back(slider("Left stick's dead zone", "How far it has to move before anything does. More if Mario walks on his own.", &g_settings.deadzone[0], 0, DEADZONE_MAX, 0.01f, share));
     p.rows.push_back(slider("Right stick's dead zone", "The same for the camera.", &g_settings.deadzone[1], 0, DEADZONE_MAX, 0.01f, share));
     p.rows.push_back(toggle("Rumble", "The controller shakes when the game says so.", &g_settings.rumble));
@@ -163,7 +163,7 @@ static Page buttons(bool) {
             int d, s, ms;
             char b[120];
             if (bind_capture_active(&d, &s, &ms) && d == dev && s == slot) return std::string("Press it now ") + num((ms + 999) / 1000);
-            return std::string(dev == BIND_DEV_PAD ? bind_pad_label(g_bind_pad[slot], bind_label_family()) : bind_key_combo_name(slot, b, sizeof b));
+            return std::string(dev == BIND_DEV_PAD ? bind_pad_label(g_bind_pad[slot]) : bind_key_label(g_bind_key[slot]));
         };
         r.choose = [dev, slot] { bind_capture_begin(dev, slot); };
         return r;
@@ -190,7 +190,6 @@ static Page game_page(bool in_game) {
     p.name = "Game";
     p.rows.push_back(choice("Language", in_game ? "The game's text. From the next start on." : "The game's text. Automatic: your computer's language.", names,
                             [] { return g_settings.language; }, [](int i) { g_settings.language = i; }));
-    p.rows.push_back(toggle("Show it on Discord", "Your Discord profile says which Galaxy you're playing.", &g_settings.discord));
     if (!in_game) p.rows.push_back(toggle("Look for updates", "The start screen asks GitHub for a newer NovaRecomp.", &g_settings.check_updates));
     if (in_game) {
         p.rows.push_back(heading("Leave"));

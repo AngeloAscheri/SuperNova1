@@ -269,9 +269,3 @@ HLE_FUNC("_ZN2nn3nfp12GetModelInfoEPNS0_9ModelInfoERKNS0_12DeviceHandleE", nfp_m
     c->x[0] = r;
 }
 
-RT_ON_RESET(amiibo_reset) {
-    pthread_mutex_lock(&g_lock);
-    memset(&A, 0, sizeof A);
-    A.tag = A.pending = -1;
-    pthread_mutex_unlock(&g_lock);
-}
