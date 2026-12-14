@@ -48,7 +48,12 @@ HLE_FUNC("_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE", vi_create_layer) 
 }
 
 HLE_FUNC("_ZN2nn2vi12DestroyLayerEPNS0_5LayerE", vi_destroy_layer) { (void)c; }
-HLE_FUNC("_ZN2nn2vi12SetLayerCropEPNS0_5LayerEiiii", vi_set_layer_crop) { c->x[0] = 0; }
+// The part of its image the game shows, spread over the whole screen (set before each present): x, y, w, h
+_Atomic uint64_t g_layer_crop;  // (w 0: all of it. runtime/vk/guest.c draw_frame)
+HLE_FUNC("_ZN2nn2vi12SetLayerCropEPNS0_5LayerEiiii", vi_set_layer_crop) {
+    g_layer_crop = (c->x[1] & 0xFFFF) | (c->x[2] & 0xFFFF) << 16 | (c->x[3] & 0xFFFF) << 32 | (c->x[4] & 0xFFFF) << 48;
+    c->x[0] = 0;
+}
 
 HLE_FUNC("_ZN2nn2vi15GetNativeWindowEPPvPNS0_5LayerE", vi_get_native_window) {
     if (!g_native_window) g_native_window = (uint64_t)hle_alloc(0x100);

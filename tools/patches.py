@@ -27,6 +27,14 @@ def load(reg, was, fn):
     return patch
 
 
+def layout_adjust(reg, was, this):
+    """load, told which LayoutManager it's for (its register)"""
+    def patch(gen, a):
+        load(reg, was, 'x')(gen, a)  # (its checks)
+        return f'{{ extern uint32_t rt_layout_adjust_of(uint32_t, uint64_t); c->x[{reg}] = rt_layout_adjust_of({was:#x}u, c->x[{this}]); }}'
+    return patch
+
+
 def before(fn, arg):
     """Calls the runtime's fn(arg), then the instruction"""
     return lambda gen, a: f'{{ extern void {fn}(uint32_t); {fn}({arg}); }} ' + own(gen, a)
@@ -44,7 +52,7 @@ PICTURE = {
         0x12d39c: load(8, 0x44500000, 'rt_screen_width_f'),       # frame buffer position -> screen position
         # the 2D's layouts are placed on a 4:3 screen stretched to the picture's; their pieces are squeezed back to
         # their own shape by 3 / 4 for 16:9 (nw4r's "location adjust"), the ones that should fill it not
-        0x1d468: load(20, 0x3f400000, 'rt_layout_adjust'),        # LayoutManager::calcAnim
+        0x1d468: layout_adjust(20, 0x3f400000, 19),        # LayoutManager::calcAnim
         0x279c60: load(8, 0x3f400000, 'rt_layout_adjust'),        # MR::copyLayoutDrawInfoWithAspect
         0x2f98e4: load(9, 0x3f3b13b1, 'rt_layout_adjust'),        # (608 / 832)
         0x2f99a4: load(9, 0x3f3b13b1, 'rt_layout_adjust'),
@@ -60,24 +68,28 @@ PICTURE = {
         0xe2c60: load(8, 0x444b0000, 'rt_screen_width_f'),
         0xe2cbc: load(8, 0x444b0000, 'rt_screen_width_f'),
         0x99f78: load(8, 0x3f408312, 'rt_layout_adjust'),
-        # (608 / 812: LayoutManager::calcAnim first)
-        **{a: load(r, 0x3f3faf4a, 'rt_layout_adjust') for a, r in ((0x2553f0, 9), (0x261fec, 9), (0x2620ac, 9), (0x298318, 25),
+        # (608 / 812)
+        0x2553f0: layout_adjust(9, 0x3f3faf4a, 19),               # LayoutManager::calcAnim
+        **{a: load(r, 0x3f3faf4a, 'rt_layout_adjust') for a, r in ((0x261fec, 9), (0x2620ac, 9), (0x298318, 25),
                                                                   (0x29858c, 8), (0x29861c, 8), (0x2986a8, 8))},
         0x2554bc: load(26, 0x3faaf287, 'rt_screen_aspect'),       # (812 / 608)
         0x25cfec: load(8, 0x3faa9fbe, 'rt_screen_aspect'),        # (1.333)
+        # the storybook levels' page (StoryBook): a model held before the camera, its edge the picture's frame
+        0x194de8: lambda gen, a: '{ extern void rt_widen_matrix(uint64_t); rt_widen_matrix(c->sp + 0x30); } ' + own(gen, a),
         0x224f38: before('rt_screen_own_width', 1),               # Mario's shadow
         0x225040: before('rt_screen_own_width', 0),
     },
 }
 
 def full_resolution(gen, a):
-    """`ldp s1, s0, [x29, #0x18]`, a galaxy's least and most resolution from ScreenResolutionInfo.txt -> 1, 1"""
-    assert gen.word(a) == 0x2D4303A1, f'{a:#x}: {gen.word(a):#x}'
-    return '{ c->v[0] = c->v[1] = 0x3F800000u; }'
+    """`fcsel s0, s1, s0, gt`: the next frame's resolution -> 1"""
+    assert gen.word(a) == 0x1E20CC20, f'{a:#x}: {gen.word(a):#x}'
+    return '{ c->v[0] = 0x3F800000u; }'
 
 
-# ---- Full resolution in every galaxy: the Switch draws some at 0.44 to 0.9 of it, by how busy its GPU is
-RESOLUTION = {'smg1': {0x166048: full_resolution}, 'smg2': {0x2a9958: full_resolution}}
+# ---- Full resolution always. The Switch's picture shrinks as its GPU gets busy: 1 down to 0.3 of its pixels or so, chosen
+# each frame by how long the GPU took, and at most what ScreenResolutionInfo.txt or a cutscene says
+RESOLUTION = {'smg1': {0x4a8e0: full_resolution}, 'smg2': {0x98e10: full_resolution}}
 
 GAMES = {  # main's build id (its first digits) -> its tables
     '0b4724e22d51a00b': [PICTURE['smg1'], RESOLUTION['smg1']],

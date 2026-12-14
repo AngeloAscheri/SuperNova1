@@ -651,10 +651,21 @@ static void draw_frame(int idx, const VkSemaphore *waits, uint32_t nwaits) {
         memcpy(&b, &rect[i], 4);
         g_game_rect_bits[i] = b;
     }
+    {   // (the part of it the game shows: the rest falls outside)
+        extern _Atomic uint64_t g_layer_crop;  // hle/vi.c
+        uint64_t k = g_layer_crop;
+        float cx = (float)(k & 0xFFFF), cy = (float)(k >> 16 & 0xFFFF), cw = (float)(k >> 32 & 0xFFFF), ch = (float)(k >> 48);
+        float gw = (float)gsc.width, gh = (float)gsc.height;
+        VkRect2D part = {{(int32_t)lroundf(vp.x), (int32_t)lroundf(vp.y)}, {(uint32_t)lroundf(vw), (uint32_t)lroundf(vh)}};
+        vkCmdSetScissor(cb, 0, 1, &part);
+        if (cw > 0 && ch > 0 && cx + cw <= gw && cy + ch <= gh)
+            vp = (VkViewport){vp.x - cx * vw / cw, vp.y - cy * vh / ch, vw * gw / cw, vh * gh / ch, 0, 1};
+    }
     vkCmdSetViewport(cb, 0, 1, &vp);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_layout, 0, 1, &set, 0, NULL);
     vkCmdDraw(cb, 3, 1, 0, 0);
+    vkCmdSetScissor(cb, 0, 1, &(VkRect2D){{0, 0}, g_vk.sc_extent});
     {   // (test) LARECOMP_MENU_AT=<frame>: the menu opens there
         const char *e = ENV("LARECOMP_MENU_AT");
         if (e && strtoull(e, NULL, 10) == total_frames + 1) { extern void menu_test_open(void); menu_test_open(); }
