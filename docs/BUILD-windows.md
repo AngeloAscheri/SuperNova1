@@ -1,62 +1,49 @@
 # Building NovaRecomp on Windows (x86-64)
 
-Status: part of main. Builds and runs the game on Vulkan (with your own game files); `make dist` packages the
-release zip.
+Super Mario Galaxy and Super Mario Galaxy 2 (the Nintendo Switch versions, both v1.2.0), recompiled to run as a PC
+program. You need your own copies of the games: nothing of them is in this repository.
+
+Status: both games start; Super Mario Galaxy plays from its file select into the Star Festival and the prologue.
+There is no start screen, in-game menu or release yet.
 
 ## One-time setup
 Run in PowerShell from the repo root:
 
     powershell -ExecutionPolicy Bypass -File tools\setup_windows.ps1
 
-This installs MSYS2 (UCRT64: clang, lld, make, SDL3, FFmpeg, Vulkan loader + headers, shaderc, Vulkan Memory
-Allocator, validation layers), Python 3.12 for the tools (`tools\venv`: unicorn, capstone, lz4) and switches the
-clone to LF line endings.
+This installs MSYS2 (UCRT64: clang, lld, make, SDL3, FFmpeg, Vulkan loader + headers, shaderc, validation layers) and
+Python 3.12 for the tools (`tools\venv`: unicorn, capstone, lz4).
+
+## Game files
+Each game's extracted `exefs` and `romfs` (its update applied) go in a folder of its own:
+
+    extracted\smg1\exefs, extracted\smg1\romfs    Super Mario Galaxy
+    extracted\smg2\exefs, extracted\smg2\romfs    Super Mario Galaxy 2
 
 ## Build
 From an MSYS2 UCRT64 shell, or Git Bash with MSYS2 first on PATH:
 
     export PATH="/c/msys64/ucrt64/bin:/c/msys64/usr/bin:$PATH"
-    make gen        # once: recompile the game from extracted/exefs (your own game files; see the start screen)
-    make -j         # -> build/novarecomp.exe and the game code library build/novagame.dll
+    make gen        # once: both games' code to C, from extracted/<game>/exefs (half a minute)
+    make -j         # -> build/novarecomp.exe, build/smg1/novagame.dll and build/smg2/novagame.dll
 
-Without `generated/` only the app is built: the start screen builds the game code itself when you set up the game
-files (as for players), given the generator and the compiler (`make gen-helper`, `tools/fetch_zig.sh`).
-`make runtime-objs` compiles the runtime only (quick check).
+## Run
+From a shell with `C:\msys64\ucrt64\bin` on PATH, in the repo root:
 
-Run from a shell that has `C:\msys64\ucrt64\bin` on PATH (SDL3, FFmpeg, Vulkan, shaderc DLLs).
+    LARECOMP_GAME=smg1 build/novarecomp.exe --play      # smg2: Super Mario Galaxy 2
 
-## Package
-    make gen-helper     # the game code generator without Python (build/helper/novagen)
-    tools/fetch_zig.sh  # the compiler the start screen builds the game code with (build/zig)
-    make dist           # -> build/dist/NovaRecomp-<version>-windows.zip (no game code inside)
+The first start builds the game's 4500 to 6000 graphics pipelines (about half a minute); later ones take them from
+`cache/`. Saves are in `user/save/<game>`, logs in `user/logs`.
 
-The zip's `NovaRecomp/` folder holds `novarecomp.exe` (icon from `docs/icon/icon.ico`, via windres),
-`novagen/`, `zig/` and the DLLs. No installer: game files, saves and settings are kept next to the exe, so
-the folder must be writable (the app says so and quits if it isn't, e.g. under Program Files). A source checkout
-with `extracted/` in the starting folder keeps using that folder instead.
-
-## Differences from macOS
-- Guest window 0x70_0000_0000..0x73_2000_0000 is reserved with VirtualAlloc and committed per region
-  (kernel regions, modules, HLE heap); stray first touches are committed by a vectored exception handler.
-- AArch64 FP/SIMD instructions are lowered to C (`gen.py --simd=c`, the default on non-arm64 hosts) instead of
-  inline-asm passthrough.
-- Renderer: the same on both, Vulkan (runtime/nvn/vulkan; macOS through MoltenVK, docs/macos.md); shaders are
-  translated to GLSL and compiled with shaderc. On Windows the Vulkan functions are loaded at startup (`VKGL=1`, the
-  default: runtime/nvn/vulkan/vkfn.h), from the system's loader or - for a GPU or driver without Vulkan, or Video >
-  Graphics API: OpenGL - from runtime/nvn/gl, the part of Vulkan the renderer uses implemented on OpenGL 4.5 (SPIR-V to
-  GLSL through SPIRV-Cross, MSYS2's static library). Drivers with Vulkan 1.1 / 1.2 only: runtime/nvn/vulkan/compat.c.
-  `make VKGL=0` links the Vulkan loader as before, without the OpenGL renderer.
-- "Quit to Start Screen" reboots the game in place on both (runtime/main.c); the only re-exec left is the startup
-  retry when the guest window is taken, which on Windows starts a new process and exits.
+## How it's put together
+- `tools/gen.py` turns the AArch64 code of `main` (the game) and `sdk` (Nintendo's SDK) into C. The other modules
+  aren't used: the movie library is FFmpeg (`runtime/hle/movie.c`), the Vulkan driver the PC's.
+- `main` is Galaxy's own code built for the Switch, with Hagi, Nintendo's library for running Wii software, for the
+  Wii's graphics and sound. Hagi draws with Vulkan, so there's no console GPU to translate: `runtime/vk/guest.c` and
+  `guest_cmd.c` give the game the PC's Vulkan, made valid where the console's driver was lenient.
+- `main` has 3 GB of zeroed memory (the Wii's, and Hagi's buffers): it sits above everything else (`runtime/rt.h`).
 
 ## Tests
-- `tools/test_translate.sh`: shader translator fuzz (GLSL compiles and validates; its MSL comparison takes a
-  reference translator from LAS Recomp's history, REF=<commit>, which this repository doesn't have).
-- `tools/test_vk_pipelines.sh`: fuzzed shaders through the backend's compile/reflection into real pipelines.
-- `LARECOMP_VK_VALIDATION=1` with `VK_ADD_LAYER_PATH` pointing at `C:\msys64\ucrt64\bin`: Khronos validation layer.
-- Older drivers on a newer GPU: `LARECOMP_VK_API=1.1` or `1.2` uses the device at that version, and
-  `LARECOMP_VK_COMPAT=all` (or any of `rendering,sync2,eds,timeline`) takes compat.c's way for those parts.
-- OpenGL: `LARECOMP_RENDERER=opengl` (or `vulkan`) overrides the setting; `LARECOMP_GL_DEBUG=1` reports OpenGL errors
-  in the log (synchronous: slow); `LARECOMP_GL_DUMP=<folder>` writes each shader that fails to compile there.
-- The guest heap mirrored instead of imported (as on OpenGL): `LARECOMP_VK_GMEM_MIRROR=1`.
-- Run test windows directly, not under MSYS `timeout` (it stalls the window).
+- `tools/run_game.ps1 <log> <seconds> LARECOMP_GAME=smg1 LARECOMP_HIDDEN=1 LARECOMP_NO_AUDIO=1 ...`: a hidden, muted run.
+- `LARECOMP_VK_VALIDATION=1` with `VK_ADD_LAYER_PATH=C:\msys64\ucrt64\bin`: the Khronos validation layer.
+  `LARECOMP_GPU=1`: the second GPU. `LARECOMP_VK_TRACE=1` or `2`: what the game asks of Vulkan.
