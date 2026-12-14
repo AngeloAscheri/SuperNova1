@@ -95,6 +95,11 @@ const char *bind_pad_label(int host) {
     if (host < 0 || host >= PADB_HOST_COUNT) return "(none)";
     for (int h = 0; h < 4 && input_pad_type() >= 0; h++)  // (the button that stands for it)
         if (host < 4 && bind_face(0, h) == host) { host = h; break; }
+    switch (g_settings.button_icons) {  // (the Controls page's "Buttons shown", when not automatic: names too)
+    case 1: return nin[host];
+    case 2: return xb[host];
+    case 3: return ps[host];
+    }
     switch (input_pad_type()) {
     case SDL_GAMEPAD_TYPE_XBOX360: case SDL_GAMEPAD_TYPE_XBOXONE: case SDL_GAMEPAD_TYPE_STANDARD: return xb[host];
     case SDL_GAMEPAD_TYPE_PS3: case SDL_GAMEPAD_TYPE_PS4: case SDL_GAMEPAD_TYPE_PS5: return ps[host];

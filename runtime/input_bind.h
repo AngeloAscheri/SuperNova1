@@ -39,7 +39,7 @@ int bind_face(uint32_t which, int host);
 
 const char *bind_input_name(int slot);         // "A", "D-pad Up", "Left stick Up"
 const char *bind_input_action(int slot);       // what Galaxy does with it ("Jump, confirm, grab"), or ""
-const char *bind_pad_label(int host);          // a controller binding in the words of the controller connected
+const char *bind_pad_label(int host);          // a controller binding in the words of the controller connected, or of the "Buttons shown" chosen
 const char *bind_key_label(int host);          // a key or mouse button, as novarecomp.ini has it
 int bind_key_from_name(const char *name);      // ... and back (0: unknown)
 int bind_pad_from_name(const char *name);      // "south", "ltrigger" ... (novarecomp.ini) -> PADB value, -1: unknown

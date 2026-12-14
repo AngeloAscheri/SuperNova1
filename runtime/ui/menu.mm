@@ -420,6 +420,13 @@ void ui_test_keys(void) {
     }
 }
 
+// What skips a cutscene, in the words of the device in use: whatever Plus is set to (runtime/hle/skip.c)
+static std::string skip_button() {
+    const int icons = g_settings.button_icons;
+    std::string n = icons == 4 || (!icons && input_keys_in_use()) ? bind_key_label(g_bind_key[BIND_PLUS]) : bind_pad_label(g_bind_pad[BIND_PLUS]);
+    return n == "Escape" ? "Esc" : n == "Menu" ? "Start" : n;
+}
+
 extern "C" void menu_render(void *cmd, uint32_t w, uint32_t h) {
     const bool show = open_now;
     const bool dark = skip_running(), hint = skip_hint(), fast = !dark && game_speed() > 1;
@@ -433,9 +440,8 @@ extern "C" void menu_render(void *cmd, uint32_t w, uint32_t h) {
         text(SMALL, 26, W / 2, H - 46, SOFT, "B back     LB / RB pages     Back + Start or F1 closes", 0.5f, true);
     }
     if (!show && (dark || hint)) {
-        const float x = W - 70, y = H - 64;
-        if (dark) star(x, y, 30, YELLOW, WHITE, (float)(now * 3));
-        else text(NORMAL, 34, x + 30, y, WHITE, input_keys_in_use() ? "Esc: skip" : "Start: skip", 1, true);
+        if (dark) star(W - 70, H - 64, 30, YELLOW, WHITE, (float)(now * 3));
+        else text(NORMAL, 32, W - 40, H - 32, WHITE, (skip_button() + ": skip").c_str(), 1, true);  // (below the game's own button there)
     }
     if (!show && fast)  // two arrows
         for (int i = 0; i < 2; i++) {
