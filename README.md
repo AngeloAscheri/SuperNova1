@@ -57,7 +57,8 @@ graphics run on your graphics card's Vulkan driver.
 3. NovaRecomp copies the files and prepares the game's code for your computer. This is done once and takes a few minutes.
 4. **Play.**
 
-To start a game without the start screen (Steam, Playnite): `novarecomp.exe --play` starts the one you played last.
+To start a game without the start screen (Steam, Playnite): `novarecomp.exe --play=smg1` starts Super Mario Galaxy,
+`--play=smg2` Super Mario Galaxy 2, and `--play` the one you played last.
 
 When a newer version is out, the start screen offers it and installs it in place. Your games, saves and settings stay.
 

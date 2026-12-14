@@ -7,6 +7,7 @@ extern "C" {
 
 typedef struct {
     bool prepare, play, help;
+    char title[8];    // --play=smg1 | smg2: that game, "" with --play alone (the one played last)
     char game[4096], root[4096], data_root[4096];
     char done[4096];  // --done=<file>: RecompLauncher's prepare.done marker, "" without it
 } AppLaunchOptions;
