@@ -25,6 +25,9 @@ typedef struct {
     int frame_rate;        // pictures a second (60 and up; above 60 the ones in between are made: runtime/vk/between.c)
     int vsync_mode;        // VSYNC_*
     bool show_fps;
+    bool hdr;              // (runtime/vk/hdr.c) from the next start on
+    float hdr_peak, hdr_white;  // nits: the display's brightest, what white is
+    float hdr_boost;       // how far what's near white goes towards the peak, 0..1
     // Sound
     float volume;          // 1 = 100%
     bool reverb;

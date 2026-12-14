@@ -18,6 +18,9 @@ static const char *settings_file(void) {
 Settings g_settings = {
     .res_lines = 2160,
     .frame_rate = 60,
+    .hdr_peak = 1000,
+    .hdr_white = 200,
+    .hdr_boost = 0.4f,
     .volume = 1.0f,
     .reverb = true,
     .deadzone = {0.05f, 0.05f},
@@ -124,6 +127,10 @@ void settings_load(void) {
         KEY("frame_rate") s->frame_rate = n >= 60 && n <= 480 ? n : 60;
         KEY("vsync") s->vsync_mode = one_of(val, k_vsync, 4);
         KEY("show_fps") s->show_fps = n != 0;
+        KEY("hdr") s->hdr = n != 0;
+        KEY("hdr_peak") s->hdr_peak = within(v, 400, 4000);
+        KEY("hdr_white") s->hdr_white = within(v, 80, 400);
+        KEY("hdr_boost") s->hdr_boost = within(v, 0, 1);
         KEY("volume") s->volume = within(v, 0, 1);
         KEY("reverb") s->reverb = n != 0;
         KEY("speakers") s->speakers = one_of(val, k_speakers, SPEAKERS_COUNT);
@@ -181,6 +188,7 @@ static void write_settings(void *o) {
     if (s->res_mode == RES_FIXED) put(o, "resolution = %dp\n", s->res_lines);
     else put(o, "resolution = %s\n", s->res_mode == RES_Q75 ? "75%" : s->res_mode == RES_Q50 ? "50%" : "match");
     put(o, "frame_rate = %d\nvsync = %s\nshow_fps = %d\n", s->frame_rate, k_vsync[s->vsync_mode & 3], s->show_fps);
+    put(o, "hdr = %d\nhdr_peak = %.0f\nhdr_white = %.0f\nhdr_boost = %.2f\n", s->hdr, s->hdr_peak, s->hdr_white, s->hdr_boost);
     put(o, "volume = %.2f\nreverb = %d\nspeakers = %s\n", s->volume, s->reverb, k_speakers[s->speakers & 3]);
     put(o, "deadzone_left = %.2f\ndeadzone_right = %.2f\nface_buttons = %s\n", s->deadzone[0], s->deadzone[1], k_face[s->face_buttons & 1]);
     put(o, "button_icons = %s\n", k_icons[(unsigned)s->button_icons < 5 ? s->button_icons : 0]);

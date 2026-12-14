@@ -42,6 +42,7 @@ typedef struct {
     VkImageView sc_views[8];
     VkFramebuffer sc_fbs[8];
     VkRenderPass pass;      // the window image: cleared, drawn, left as a color attachment (ImGui's pipelines too)
+    bool hdr, colorspaces;  // the window takes HDR10 (hdr.c); the instance can say what it takes
 } VkG;
 extern VkG g_vk;
 
@@ -68,6 +69,16 @@ void vk_frame_end(const char *shot_path);  // shot_path: the window's image as a
 bool vk_frame_acquire(void);
 void vk_frame_pass(const float clear[4]);
 void vk_save_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h);
+
+// ---- hdr.c
+VkFormat vk_hdr_format(void);
+VkFramebuffer vk_hdr_framebuffer(void);
+VkRenderPass vk_hdr_out_pass(void);
+void vk_hdr_show(float v[2]);
+void vk_hdr_window(VkFormat format, uint32_t w, uint32_t h);
+void vk_hdr_metadata(void);
+void vk_hdr_finish(VkCommandBuffer cb, VkFramebuffer to);
+void vk_hdr_to_png(uint8_t *px, uint64_t n);
 
 // ---- guest.c
 void vk_guest_represent(void);  // the last frame again (the menu while the game is paused)

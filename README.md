@@ -25,6 +25,7 @@ graphics run on your graphics card's Vulkan driver.
 - The picture as wide as your window, up to **32:9**: you see more of the galaxy to the sides, and the HUD keeps its
   proportions at the edges
 - As sharp as your display, 4K and up, always: the games' own resolution drops when the Switch is busy are gone
+- **HDR** on a display that has it switched on: stars, fire and glows brighter than white
 - The **Star Pointer** your way: on the left stick (hold R, Mario stands still), with the mouse, or with a controller's gyro
   as on the Switch
 - **No gyro needed anywhere**: rays, star balls and gliders can be steered with the left stick too

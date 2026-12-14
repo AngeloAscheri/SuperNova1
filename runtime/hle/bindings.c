@@ -93,7 +93,7 @@ const char *bind_pad_label(int host) {
         "Right Fn", "Left Fn", "Touchpad", "Misc 2", "Misc 3", "Misc 4", "Misc 5", "Misc 6", "L2", "R2",
     };
     if (host < 0 || host >= PADB_HOST_COUNT) return "(none)";
-    for (int h = 0; h < 4; h++)  // (the button that stands for it)
+    for (int h = 0; h < 4 && input_pad_type() >= 0; h++)  // (the button that stands for it)
         if (host < 4 && bind_face(0, h) == host) { host = h; break; }
     switch (input_pad_type()) {
     case SDL_GAMEPAD_TYPE_XBOX360: case SDL_GAMEPAD_TYPE_XBOXONE: case SDL_GAMEPAD_TYPE_STANDARD: return xb[host];

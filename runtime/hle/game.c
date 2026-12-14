@@ -73,6 +73,10 @@ static void warp(void) {
         for (uint64_t o = len * 2; o < 0x200; o += 8) {
             char s[33];
             if (!name_at(ctl + o, s) || strlen(s) < 8 || strcmp(s + strlen(s) - 6, "Galaxy")) continue;
+            if (!strcmp(s, "MarioFaceShipGalaxy")) {  // (Galaxy 2 runs the Starship's own sequence then, with what only that stage has)
+                LOG("[state] warp: not from a file that goes on at the Starship; take a new one\n"), state = 2;
+                return;
+            }
             LOG("[state] warp: %s (next, at +%llx, star %d) -> %s star %d\n", s, (unsigned long long)o, *(int *)(uintptr_t)(ctl + o + len), to, star);
             snprintf((char *)(uintptr_t)(ctl + o), len, "%s", to);
             ((int *)(uintptr_t)(ctl + o + len))[0] = star;
