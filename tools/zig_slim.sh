@@ -58,6 +58,12 @@ for t in $line; do
     esac
 done
 echo "-NOIMPLIB" >> $O/rt/link.rsp
+# (no debug records: they hold this PC's paths)
+STRIP=$(command -v llvm-objcopy || ls /c/msys64/clang64/bin/llvm-objcopy.exe /clang64/bin/llvm-objcopy.exe 2>/dev/null | head -1)
+[ -n "$STRIP" ] || { echo "tools/zig_slim.sh: llvm-objcopy is missing (MSYS2's mingw-w64-clang-x86_64-llvm-tools)"; exit 1; }
+here=$(basename "$(dirname "$PWD")")
+for f in $(grep -rlaF "$here" $O/rt); do "$STRIP" --strip-debug --remove-section=.llvm_addrsig "$f"; done  # (the import libraries have none, and it can't read them)
+! grep -rlaF "$here" $O/rt || { echo "tools/zig_slim.sh: this PC's paths are still in the runtime"; exit 1; }
 
 # 3. check: the probe again with the slim copy and an empty cache
 rm -rf $W/cache2

@@ -227,6 +227,7 @@ int main(int argc, char **argv) {
     bool skip_launcher = getenv("LARECOMP_NO_LAUNCHER") || getenv("LARECOMP_INPUT");  // tests boot straight in
     if (options.root[0]) root = options.root;
     skip_launcher |= options.play;
+    if (getenv("LARECOMP_START_SCREEN")) skip_launcher = false;  // (the menu's "Back to the start screen": runtime/ui/menu.mm)
     extern bool g_cli_preload_shaders;
     g_cli_preload_shaders = options.preload;
     if (g_cli_preload_shaders) skip_launcher = false;  // (the start screen shows the shaders' progress, then plays)
@@ -261,6 +262,11 @@ int main(int argc, char **argv) {
     skip_launcher = true;  // (for now: the start screen's setup builds the game code, which a phone can't)
 #endif
     rt_paths_init();  // the data root becomes the working directory (runtime/paths.h)
+    if (skip_launcher && !getenv("LARECOMP_GAME") && !options.root[0]) {  // (--play: the game played last)
+        settings_load();
+        if (g_settings.last_game) game_select("smg2");
+        snprintf(game_root, sizeof game_root, "extracted/%s", game_info()->id);
+    }
     if (!options.prepare)  // (the session log's start: runtime/log.c)
         log_start_lines(skip_launcher ? "straight into the game (--play: no start screen)" : "at the start screen");
     if (options.prepare) {
@@ -287,6 +293,11 @@ int main(int argc, char **argv) {
         if (title) {  // start screen (runtime/ui/launcher.mm): game files setup, seed choice, settings
             extern void launcher_run(const char *root);
             launcher_run(root);
+            if (!options.root[0]) snprintf(game_root, sizeof game_root, "extracted/%s", game_info()->id);  // (the one chosen there)
+            free((char *)g_romfs_dir);
+            char romfs[1024];
+            snprintf(romfs, sizeof romfs, "%s/romfs", root);
+            g_romfs_dir = strdup(romfs);
         }
         if (title) LOG("[boot] the start screen is closed: save sync, then the game\n");
         recomp_saves_before_boot();  // (save sync: the server's answer first - a newer save goes in before the game reads it)
