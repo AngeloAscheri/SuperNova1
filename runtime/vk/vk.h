@@ -68,7 +68,6 @@ void vk_frame_end(const char *shot_path);  // shot_path: the window's image as a
 bool vk_frame_acquire(void);
 void vk_frame_pass(const float clear[4]);
 void vk_frame_wait_for(const VkSemaphore *sems, uint32_t n);
-void vk_frame_after(void (*fn)(VkCommandBuffer cb, void *arg), void *arg);  // recorded once the pass has ended
 void vk_save_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h);
 
 // ---- guest.c

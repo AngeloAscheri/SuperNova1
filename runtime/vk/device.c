@@ -501,8 +501,6 @@ static struct {
     uint32_t image;
     VkSemaphore waits[8];
     uint32_t nwaits;
-    void (*after)(VkCommandBuffer, void *);
-    void *after_arg;
 } frame;
 extern __thread uint64_t g_blocked_ns;  // kernel.c: this thread's time blocked (the display's waits count as idle)
 
@@ -517,7 +515,6 @@ static VkSemaphore binary_semaphore(void) {
 bool vk_frame_acquire(void) {
     frame.ok = false;
     frame.nwaits = 0;
-    frame.after = NULL;
     int w, h;
     SDL_GetWindowSizeInPixels(window, &w, &h);
     if (!w || !h) return false;
@@ -581,7 +578,6 @@ bool vk_frame_begin(const float clear[4]) {
 void vk_frame_wait_for(const VkSemaphore *sems, uint32_t n) {
     for (uint32_t i = 0; i < n && frame.nwaits < 7; i++) frame.waits[frame.nwaits++] = sems[i];
 }
-void vk_frame_after(void (*fn)(VkCommandBuffer, void *), void *arg) { frame.after = fn, frame.after_arg = arg; }
 
 void vk_save_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) {
     SDL_Surface *s = SDL_CreateSurfaceFrom((int)w, (int)h, SDL_PIXELFORMAT_ABGR8888, (void *)rgba, (int)w * 4);
@@ -596,7 +592,6 @@ void vk_frame_end(const char *shot_path) {
     Slot *s = &slots[cur_slot];
     VkCommandBuffer cb = s->cb;
     vkCmdEndRenderPass(cb);
-    if (frame.after) frame.after(cb, frame.after_arg);
     VkImage img = g_vk.sc_images[frame.image];
     uint32_t w = g_vk.sc_extent.width, h = g_vk.sc_extent.height;
     VkHostBuf shot = {0};

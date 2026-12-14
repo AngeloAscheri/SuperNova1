@@ -16,12 +16,13 @@
 #include "../settings.h"
 #include "../ui/menu.h"
 #include "../log.h"
+#include "guest.h"
 #include "renderer.h"
 #include "vk.h"
 
 typedef uint64_t (*Fn8)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
 
-static int trace_level(void) {
+int vk_trace_level(void) {
     static int t = -1;
     if (t < 0) t = getenv("LARECOMP_VK_TRACE") ? atoi(getenv("LARECOMP_VK_TRACE")) : 0;
     return t;
@@ -34,39 +35,28 @@ static void *host_proc(const char *name) {
     return p;
 }
 
-// (HLE_FUNC, traced)
-#define VK_FUNC(sym, fn)                                                                                   \
-    static void fn##_do(Cpu *c);                                                                           \
-    HLE_FUNC(sym, fn) {                                                                                    \
-        uint64_t a0 = c->x[0], a1 = c->x[1], a2 = c->x[2], a3 = c->x[3];                                   \
-        fn##_do(c);                                                                                        \
-        if (trace_level() > 1) LOG("[gvk] " sym "(%llx, %llx, %llx, %llx) = %d\n", (unsigned long long)a0, \
-                                   (unsigned long long)a1, (unsigned long long)a2, (unsigned long long)a3, (int)c->x[0]); \
-    }                                                                                                      \
-    static void fn##_do(Cpu *c)
-
 // alloc: the argument holding the allocation callbacks, -1 none
 #define PASS(name, alloc)                                                                                  \
     HLE_FUNC(#name, g_##name) {                                                                            \
         static Fn8 p;                                                                                      \
         if (!p) p = (Fn8)host_proc(#name);                                                                 \
         if ((alloc) >= 0) c->x[(alloc) >= 0 ? (alloc) : 0] = 0;                                            \
-        if (trace_level() > 1) LOG("[gvk] " #name "\n");                                                   \
+        if (vk_trace_level() > 1) LOG("[gvk] " #name "\n");                                                   \
         c->x[0] = p(c->x[0], c->x[1], c->x[2], c->x[3], c->x[4], c->x[5], c->x[6], c->x[7]);               \
     }
 
 #define A(type, i) ((type)(uintptr_t)c->x[i])
 
 // ================================================================== instance and device
-VK_FUNC("vkGetInstanceProcAddr", g_vkGetInstanceProcAddr) {
+GUEST_VK("vkGetInstanceProcAddr", g_vkGetInstanceProcAddr) {
     const char *name = A(const char *, 1);
     HostFn impl = name ? hle_lookup_impl(name) : NULL;
     LOG("[gvk] vkGetInstanceProcAddr %s%s\n", name ? name : "(null)", impl ? "" : ": not here");
     c->x[0] = impl ? hle_register(name, impl) : 0;
 }
-VK_FUNC("vkGetDeviceProcAddr", g_vkGetDeviceProcAddr) { g_vkGetInstanceProcAddr_do(c); }
+GUEST_VK("vkGetDeviceProcAddr", g_vkGetDeviceProcAddr) { g_vkGetInstanceProcAddr_do(c); }
 
-VK_FUNC("vkEnumerateInstanceVersion", g_vkEnumerateInstanceVersion) {
+GUEST_VK("vkEnumerateInstanceVersion", g_vkEnumerateInstanceVersion) {
     *A(uint32_t *, 0) = g_vk.api;
     c->x[0] = VK_SUCCESS;
 }
@@ -75,7 +65,7 @@ static void log_names(const char *what, uint32_t n, const char *const *names) {
     for (uint32_t i = 0; i < n; i++) LOG("[gvk] %s %s\n", what, names[i]);
 }
 
-VK_FUNC("vkCreateInstance", g_vkCreateInstance) {
+GUEST_VK("vkCreateInstance", g_vkCreateInstance) {
     const VkInstanceCreateInfo *ci = A(const VkInstanceCreateInfo *, 0);
     const VkApplicationInfo *ai = ci->pApplicationInfo;
     if (ai) LOG("[gvk] instance for \"%s\" / \"%s\", api %u.%u\n", ai->pApplicationName ? ai->pApplicationName : "",
@@ -87,18 +77,18 @@ VK_FUNC("vkCreateInstance", g_vkCreateInstance) {
     *A(VkInstance *, 2) = g_vk.inst;
     c->x[0] = VK_SUCCESS;
 }
-VK_FUNC("vkDestroyInstance", g_vkDestroyInstance) { (void)c; }
+GUEST_VK("vkDestroyInstance", g_vkDestroyInstance) { (void)c; }
 
-VK_FUNC("vkEnumeratePhysicalDevices", g_vkEnumeratePhysicalDevices) {
+GUEST_VK("vkEnumeratePhysicalDevices", g_vkEnumeratePhysicalDevices) {
     uint32_t *n = A(uint32_t *, 1);
     VkPhysicalDevice *out = A(VkPhysicalDevice *, 2);
     if (out && *n) out[0] = g_vk.phys;
     *n = 1;
     c->x[0] = VK_SUCCESS;
 }
-VK_FUNC("vkGetPhysicalDeviceProperties", g_vkGetPhysicalDeviceProperties) { *A(VkPhysicalDeviceProperties *, 1) = g_vk.props; }
-VK_FUNC("vkGetPhysicalDeviceFeatures", g_vkGetPhysicalDeviceFeatures) { *A(VkPhysicalDeviceFeatures *, 1) = g_vk.features; }
-VK_FUNC("vkGetPhysicalDeviceMemoryProperties", g_vkGetPhysicalDeviceMemoryProperties) {
+GUEST_VK("vkGetPhysicalDeviceProperties", g_vkGetPhysicalDeviceProperties) { *A(VkPhysicalDeviceProperties *, 1) = g_vk.props; }
+GUEST_VK("vkGetPhysicalDeviceFeatures", g_vkGetPhysicalDeviceFeatures) { *A(VkPhysicalDeviceFeatures *, 1) = g_vk.features; }
+GUEST_VK("vkGetPhysicalDeviceMemoryProperties", g_vkGetPhysicalDeviceMemoryProperties) {
     *A(VkPhysicalDeviceMemoryProperties *, 1) = g_vk.mem;
     static int once;
     if (once++) return;
@@ -107,7 +97,7 @@ VK_FUNC("vkGetPhysicalDeviceMemoryProperties", g_vkGetPhysicalDeviceMemoryProper
             (unsigned long long)(g_vk.mem.memoryHeaps[g_vk.mem.memoryTypes[i].heapIndex].size >> 20));
 }
 // One queue family: ours (device.c pick_device: graphics, compute and the window)
-VK_FUNC("vkGetPhysicalDeviceQueueFamilyProperties", g_vkGetPhysicalDeviceQueueFamilyProperties) {
+GUEST_VK("vkGetPhysicalDeviceQueueFamilyProperties", g_vkGetPhysicalDeviceQueueFamilyProperties) {
     uint32_t *n = A(uint32_t *, 1);
     VkQueueFamilyProperties *out = A(VkQueueFamilyProperties *, 2);
     if (out && *n) {
@@ -120,7 +110,7 @@ VK_FUNC("vkGetPhysicalDeviceQueueFamilyProperties", g_vkGetPhysicalDeviceQueueFa
     *n = 1;
 }
 
-VK_FUNC("vkCreateDevice", g_vkCreateDevice) {
+GUEST_VK("vkCreateDevice", g_vkCreateDevice) {
     const VkDeviceCreateInfo *ci = A(const VkDeviceCreateInfo *, 1);
     log_names("device extension", ci->enabledExtensionCount, ci->ppEnabledExtensionNames);
     for (const VkBaseInStructure *s = ci->pNext; s; s = s->pNext) LOG("[gvk] device: structure %d\n", s->sType);
@@ -132,10 +122,10 @@ VK_FUNC("vkCreateDevice", g_vkCreateDevice) {
     *A(VkDevice *, 3) = g_vk.dev;
     c->x[0] = VK_SUCCESS;
 }
-VK_FUNC("vkDestroyDevice", g_vkDestroyDevice) { (void)c; }
-VK_FUNC("vkGetDeviceQueue", g_vkGetDeviceQueue) { *A(VkQueue *, 3) = g_vk.queue; }
+GUEST_VK("vkDestroyDevice", g_vkDestroyDevice) { (void)c; }
+GUEST_VK("vkGetDeviceQueue", g_vkGetDeviceQueue) { *A(VkQueue *, 3) = g_vk.queue; }
 
-VK_FUNC("vkCreateCommandPool", g_vkCreateCommandPool) {
+GUEST_VK("vkCreateCommandPool", g_vkCreateCommandPool) {
     VkCommandPoolCreateInfo ci = *A(const VkCommandPoolCreateInfo *, 1);
     ci.queueFamilyIndex = g_vk.qfam;
     c->x[0] = (uint32_t)vkCreateCommandPool(g_vk.dev, &ci, NULL, A(VkCommandPool *, 3));
@@ -143,15 +133,16 @@ VK_FUNC("vkCreateCommandPool", g_vkCreateCommandPool) {
 PASS(vkDestroyCommandPool, 2)
 
 // ================================================================== queue
-VK_FUNC("vkQueueSubmit", g_vkQueueSubmit) {
+GUEST_VK("vkQueueSubmit", g_vkQueueSubmit) {
     vk_queue_lock();
+    vk_guest_images_ready();
     VkResult r = vkQueueSubmit(g_vk.queue, A(uint32_t, 1), A(const VkSubmitInfo *, 2), A(VkFence, 3));
     vk_queue_unlock();
     if (r == VK_ERROR_DEVICE_LOST) { vk_device_fault_report(); FATAL("vkQueueSubmit: the GPU device was lost\n"); }
     if (r != VK_SUCCESS) LOG("[gvk] vkQueueSubmit: %d\n", r);
     c->x[0] = (uint32_t)r;
 }
-VK_FUNC("vkWaitForFences", g_vkWaitForFences) {
+GUEST_VK("vkWaitForFences", g_vkWaitForFences) {
     extern __thread uint64_t g_blocked_ns;
     uint64_t t0 = SDL_GetTicksNS();
     VkResult r = vkWaitForFences(g_vk.dev, A(uint32_t, 1), A(const VkFence *, 2), A(VkBool32, 3), c->x[4]);
@@ -167,12 +158,13 @@ PASS(vkCreateSemaphore, 2)
 PASS(vkDestroySemaphore, 2)
 
 // ================================================================== memory, buffers, images
+// (freed blocks aren't taken off: what the game ever took)
 static _Atomic uint64_t mem_bytes;
 static _Atomic uint32_t mem_count;
 
-VK_FUNC("vkAllocateMemory", g_vkAllocateMemory) {
+GUEST_VK("vkAllocateMemory", g_vkAllocateMemory) {
     const VkMemoryAllocateInfo *ai = A(const VkMemoryAllocateInfo *, 1);
-    if (trace_level()) {
+    if (vk_trace_level()) {
         LOG("[gvk] memory: %llu KB of type %u (flags %#x)\n", (unsigned long long)(ai->allocationSize >> 10), ai->memoryTypeIndex,
             ai->memoryTypeIndex < g_vk.mem.memoryTypeCount ? g_vk.mem.memoryTypes[ai->memoryTypeIndex].propertyFlags : 0);
         for (const VkBaseInStructure *s = ai->pNext; s; s = s->pNext) LOG("[gvk]   structure %d\n", s->sType);
@@ -186,15 +178,42 @@ VK_FUNC("vkAllocateMemory", g_vkAllocateMemory) {
 PASS(vkFreeMemory, 2)
 PASS(vkMapMemory, -1)
 PASS(vkUnmapMemory, -1)
-PASS(vkFlushMappedMemoryRanges, -1)
-PASS(vkInvalidateMappedMemoryRanges, -1)
+// The game rounds its ranges to the console's 64 bytes; a PC GPU may want more (nonCoherentAtomSize). Ranges are widened, and
+// where that could pass the block's end, the rest of it is taken whole.
+static void mapped_ranges(Cpu *c, VkResult (VKAPI_PTR *fn)(VkDevice, uint32_t, const VkMappedMemoryRange *)) {
+    const VkMappedMemoryRange *r = A(const VkMappedMemoryRange *, 2);
+    uint64_t atom = g_vk.props.limits.nonCoherentAtomSize;
+    VkResult res = VK_SUCCESS;
+    for (uint32_t i = 0; i < A(uint32_t, 1) && res == VK_SUCCESS; i++) {
+        VkMappedMemoryRange m = r[i];
+        uint64_t end = m.size == VK_WHOLE_SIZE ? VK_WHOLE_SIZE : m.offset + m.size;
+        if (m.offset % atom || (end != VK_WHOLE_SIZE && end % atom)) m.offset -= m.offset % atom, m.size = VK_WHOLE_SIZE;
+        res = fn(g_vk.dev, 1, &m);
+    }
+    c->x[0] = (uint32_t)res;
+}
+GUEST_VK("vkFlushMappedMemoryRanges", g_vkFlushMappedMemoryRanges) { mapped_ranges(c, vkFlushMappedMemoryRanges); }
+GUEST_VK("vkInvalidateMappedMemoryRanges", g_vkInvalidateMappedMemoryRanges) { mapped_ranges(c, vkInvalidateMappedMemoryRanges); }
 PASS(vkCreateBuffer, 2)
 PASS(vkDestroyBuffer, 2)
 PASS(vkGetBufferMemoryRequirements, -1)
 PASS(vkBindBufferMemory, -1)
 
-VK_FUNC("vkCreateImage", g_vkCreateImage) {
-    const VkImageCreateInfo *ci = A(const VkImageCreateInfo *, 1);
+VkFormat vk_guest_format(VkFormat f) {
+    if (f != VK_FORMAT_D24_UNORM_S8_UINT) return f;
+    static VkFormat depth;
+    if (!depth) {
+        VkFormatProperties p;
+        vkGetPhysicalDeviceFormatProperties(g_vk.phys, f, &p);
+        depth = p.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT ? f : VK_FORMAT_D32_SFLOAT_S8_UINT;
+        if (depth != f) LOG("[vk] no 24-bit depth on this GPU: 32-bit float instead\n");
+    }
+    return depth;
+}
+
+GUEST_VK("vkCreateImage", g_vkCreateImage) {
+    VkImageCreateInfo copy = *A(const VkImageCreateInfo *, 1), *ci = &copy;
+    ci->format = vk_guest_format(ci->format);
     VkImageFormatProperties fp;
     VkResult ok = vkGetPhysicalDeviceImageFormatProperties(g_vk.phys, ci->format, ci->imageType, ci->tiling, ci->usage, ci->flags, &fp);
     {   // each kind of image once (which formats, tilings and uses the game relies on - it never asks what's offered)
@@ -209,7 +228,7 @@ VK_FUNC("vkCreateImage", g_vkCreateImage) {
         if (!found && nseen < 256) {
             seen[nseen].format = ci->format, seen[nseen].tiling = ci->tiling, seen[nseen].usage = ci->usage;
             seen[nseen].flags = ci->flags, seen[nseen++].layout = ci->initialLayout;
-            if (trace_level() || ok != VK_SUCCESS)
+            if (vk_trace_level() || ok != VK_SUCCESS)
                 LOG("[gvk] image: format %d %s usage %#x flags %#x layout %d, first %ux%ux%u, %u levels, %u layers%s\n", ci->format,
                     ci->tiling == VK_IMAGE_TILING_LINEAR ? "linear" : ci->tiling == VK_IMAGE_TILING_OPTIMAL ? "optimal" : "other tiling",
                     ci->usage, ci->flags, ci->initialLayout, ci->extent.width, ci->extent.height, ci->extent.depth, ci->mipLevels,
@@ -218,14 +237,27 @@ VK_FUNC("vkCreateImage", g_vkCreateImage) {
         }
         pthread_mutex_unlock(&lock);
     }
-    c->x[0] = (uint32_t)vkCreateImage(g_vk.dev, ci, NULL, A(VkImage *, 3));
+    VkResult r = vkCreateImage(g_vk.dev, ci, NULL, A(VkImage *, 3));
+    if (r == VK_SUCCESS && ci->initialLayout == VK_IMAGE_LAYOUT_UNDEFINED) vk_guest_image_made(*A(VkImage *, 3), ci->format);
+    c->x[0] = (uint32_t)r;
 }
-PASS(vkDestroyImage, 2)
+GUEST_VK("vkDestroyImage", g_vkDestroyImage) {
+    vk_guest_image_gone(A(VkImage, 1));
+    vkDestroyImage(g_vk.dev, A(VkImage, 1), NULL);
+}
 PASS(vkGetImageMemoryRequirements, -1)
 PASS(vkGetImageMemoryRequirements2, -1)
 PASS(vkGetImageSubresourceLayout, -1)
-PASS(vkBindImageMemory, -1)
-PASS(vkCreateImageView, 2)
+GUEST_VK("vkBindImageMemory", g_vkBindImageMemory) {
+    VkImage img = A(VkImage, 1);
+    c->x[0] = (uint32_t)vkBindImageMemory(g_vk.dev, img, A(VkDeviceMemory, 2), c->x[3]);
+    vk_guest_image_bound(img);
+}
+GUEST_VK("vkCreateImageView", g_vkCreateImageView) {
+    VkImageViewCreateInfo ci = *A(const VkImageViewCreateInfo *, 1);
+    ci.format = vk_guest_format(ci.format);
+    c->x[0] = (uint32_t)vkCreateImageView(g_vk.dev, &ci, NULL, A(VkImageView *, 3));
+}
 PASS(vkDestroyImageView, 2)
 PASS(vkCreateSampler, 2)
 PASS(vkDestroySampler, 2)
@@ -234,7 +266,7 @@ PASS(vkDestroySampler, 2)
 static _Atomic uint32_t n_modules, n_pipelines;
 static _Atomic uint64_t pipeline_ns;
 
-VK_FUNC("vkCreateShaderModule", g_vkCreateShaderModule) {
+GUEST_VK("vkCreateShaderModule", g_vkCreateShaderModule) {
     const VkShaderModuleCreateInfo *ci = A(const VkShaderModuleCreateInfo *, 1);
     uint32_t id = n_modules++;
     if (ENV("LARECOMP_VK_DUMP_SPIRV")) {  // (test) every shader the game makes: build/spirv/<n>.spv
@@ -244,13 +276,18 @@ VK_FUNC("vkCreateShaderModule", g_vkCreateShaderModule) {
         FILE *f = fopen(path, "wb");
         if (f) { fwrite(ci->pCode, 1, ci->codeSize, f); fclose(f); }
     }
-    c->x[0] = (uint32_t)vkCreateShaderModule(g_vk.dev, ci, NULL, A(VkShaderModule *, 3));
+    size_t n = 0;
+    uint32_t *fixed = vk_spirv_fix(ci->pCode, ci->codeSize / 4, &n);
+    VkShaderModuleCreateInfo mi = *ci;
+    if (fixed) mi.pCode = fixed, mi.codeSize = n * 4;
+    c->x[0] = (uint32_t)vkCreateShaderModule(g_vk.dev, &mi, NULL, A(VkShaderModule *, 3));
+    free(fixed);
 }
 PASS(vkDestroyShaderModule, 2)
 
 // The game's pipelines go through our pipeline cache (cache/vk_pipelines.bin), not the ones it makes: those start from
 // the game's own files, made by the console's driver for the console's GPU
-VK_FUNC("vkCreateGraphicsPipelines", g_vkCreateGraphicsPipelines) {
+GUEST_VK("vkCreateGraphicsPipelines", g_vkCreateGraphicsPipelines) {
     uint64_t t0 = SDL_GetTicksNS();
     VkResult r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, A(uint32_t, 2), A(const VkGraphicsPipelineCreateInfo *, 3), NULL,
                                            A(VkPipeline *, 5));
@@ -264,7 +301,7 @@ VK_FUNC("vkCreateGraphicsPipelines", g_vkCreateGraphicsPipelines) {
     c->x[0] = (uint32_t)r;
 }
 PASS(vkDestroyPipeline, 2)
-VK_FUNC("vkCreatePipelineCache", g_vkCreatePipelineCache) {
+GUEST_VK("vkCreatePipelineCache", g_vkCreatePipelineCache) {
     const VkPipelineCacheCreateInfo *ci = A(const VkPipelineCacheCreateInfo *, 1);
     LOG("[gvk] pipeline cache with %zu KB of the game's\n", ci->initialDataSize >> 10);
     VkPipelineCacheCreateInfo empty = {.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
@@ -281,45 +318,25 @@ PASS(vkCreateDescriptorPool, 2)
 PASS(vkDestroyDescriptorPool, 2)
 PASS(vkAllocateDescriptorSets, -1)
 PASS(vkFreeDescriptorSets, -1)
-PASS(vkUpdateDescriptorSets, -1)
-PASS(vkCreateRenderPass, 2)
-PASS(vkDestroyRenderPass, 2)
 PASS(vkCreateFramebuffer, 2)
 PASS(vkDestroyFramebuffer, 2)
 PASS(vkCreateQueryPool, 2)
 PASS(vkDestroyQueryPool, 2)
 PASS(vkGetQueryPoolResults, -1)
 
-// ================================================================== commands
+// ================================================================== commands (the rest: guest_cmd.c)
 PASS(vkAllocateCommandBuffers, -1)
 PASS(vkFreeCommandBuffers, -1)
 PASS(vkResetCommandBuffer, -1)
-PASS(vkBeginCommandBuffer, -1)
 PASS(vkEndCommandBuffer, -1)
-PASS(vkCmdBeginQuery, -1)
-PASS(vkCmdEndQuery, -1)
-PASS(vkCmdResetQueryPool, -1)
 PASS(vkCmdWriteTimestamp, -1)
-PASS(vkCmdBeginRenderPass, -1)
-PASS(vkCmdEndRenderPass, -1)
 PASS(vkCmdBindDescriptorSets, -1)
 PASS(vkCmdBindIndexBuffer, -1)
 PASS(vkCmdBindPipeline, -1)
 PASS(vkCmdBindVertexBuffers, -1)
-PASS(vkCmdCopyImage, -1)
-PASS(vkCmdCopyImageToBuffer, -1)
-PASS(vkCmdDraw, -1)
-PASS(vkCmdDrawIndexed, -1)
 PASS(vkCmdPushConstants, -1)
 PASS(vkCmdSetScissor, -1)
 PASS(vkCmdSetViewport, -1)
-
-// (ten arguments: the last two on the stack, eight bytes each)
-VK_FUNC("vkCmdPipelineBarrier", g_vkCmdPipelineBarrier) {
-    const uint64_t *st = (const uint64_t *)(uintptr_t)c->sp;
-    vkCmdPipelineBarrier(A(VkCommandBuffer, 0), A(uint32_t, 1), A(uint32_t, 2), A(uint32_t, 3), A(uint32_t, 4), A(const VkMemoryBarrier *, 5),
-                         A(uint32_t, 6), A(const VkBufferMemoryBarrier *, 7), (uint32_t)st[0], (const VkImageMemoryBarrier *)(uintptr_t)st[1]);
-}
 
 // ================================================================== the console's window surface and swapchain
 #define SURFACE ((VkSurfaceKHR)0x5355524641434501ull)  // (never given to the host's driver)
@@ -332,16 +349,16 @@ static struct {
     int last;  // the image presented last, -1 none
 } gsc = {.last = -1};
 
-VK_FUNC("vkCreateViSurfaceNN", g_vkCreateViSurfaceNN) {
+GUEST_VK("vkCreateViSurfaceNN", g_vkCreateViSurfaceNN) {
     *A(VkSurfaceKHR *, 3) = SURFACE;
     c->x[0] = VK_SUCCESS;
 }
-VK_FUNC("vkDestroySurfaceKHR", g_vkDestroySurfaceKHR) { (void)c; }
-VK_FUNC("vkGetPhysicalDeviceSurfaceSupportKHR", g_vkGetPhysicalDeviceSurfaceSupportKHR) {
+GUEST_VK("vkDestroySurfaceKHR", g_vkDestroySurfaceKHR) { (void)c; }
+GUEST_VK("vkGetPhysicalDeviceSurfaceSupportKHR", g_vkGetPhysicalDeviceSurfaceSupportKHR) {
     *A(VkBool32 *, 3) = VK_TRUE;
     c->x[0] = VK_SUCCESS;
 }
-VK_FUNC("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", g_vkGetPhysicalDeviceSurfaceCapabilitiesKHR) {
+GUEST_VK("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", g_vkGetPhysicalDeviceSurfaceCapabilitiesKHR) {
     *A(VkSurfaceCapabilitiesKHR *, 2) = (VkSurfaceCapabilitiesKHR){
         .minImageCount = 2, .maxImageCount = GIMAGES, .currentExtent = {1920, 1080}, .minImageExtent = {1, 1}, .maxImageExtent = {3840, 2160},
         .maxImageArrayLayers = 1,
@@ -361,13 +378,13 @@ static VkResult give_list(uint32_t *n, void *out, const void *list, uint32_t cou
     *n = count;
     return all ? VK_SUCCESS : VK_INCOMPLETE;
 }
-VK_FUNC("vkGetPhysicalDeviceSurfaceFormatsKHR", g_vkGetPhysicalDeviceSurfaceFormatsKHR) {
+GUEST_VK("vkGetPhysicalDeviceSurfaceFormatsKHR", g_vkGetPhysicalDeviceSurfaceFormatsKHR) {
     static const VkSurfaceFormatKHR f[] = {{VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR},
                                            {VK_FORMAT_R8G8B8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR},
                                            {VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}};
     c->x[0] = (uint32_t)give_list(A(uint32_t *, 2), A(void *, 3), f, 3, sizeof f[0]);
 }
-VK_FUNC("vkGetPhysicalDeviceSurfacePresentModesKHR", g_vkGetPhysicalDeviceSurfacePresentModesKHR) {
+GUEST_VK("vkGetPhysicalDeviceSurfacePresentModesKHR", g_vkGetPhysicalDeviceSurfacePresentModesKHR) {
     static const VkPresentModeKHR m[] = {VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_MAILBOX_KHR};
     c->x[0] = (uint32_t)give_list(A(uint32_t *, 2), A(void *, 3), m, 2, sizeof m[0]);
 }
@@ -443,7 +460,7 @@ static void swapchain_free(void) {
     gsc.last = -1;
 }
 
-VK_FUNC("vkCreateSwapchainKHR", g_vkCreateSwapchainKHR) {
+GUEST_VK("vkCreateSwapchainKHR", g_vkCreateSwapchainKHR) {
     const VkSwapchainCreateInfoKHR *ci = A(const VkSwapchainCreateInfoKHR *, 1);
     LOG("[gvk] the game's swapchain: %ux%u, format %d, %u images, usage %#x, present mode %d\n", ci->imageExtent.width, ci->imageExtent.height,
         ci->imageFormat, ci->minImageCount, ci->imageUsage, ci->presentMode);
@@ -463,14 +480,16 @@ VK_FUNC("vkCreateSwapchainKHR", g_vkCreateSwapchainKHR) {
         VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size,
                                    .memoryTypeIndex = vk_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0)};
         VK_CHECK(vkAllocateMemory(g_vk.dev, &ai, NULL, &gsc.im[i].mem));
+        vk_guest_image_made(gsc.im[i].img, gsc.format);
         VK_CHECK(vkBindImageMemory(g_vk.dev, gsc.im[i].img, gsc.im[i].mem, 0));
+        vk_guest_image_bound(gsc.im[i].img);
         VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = gsc.im[i].img, .viewType = VK_IMAGE_VIEW_TYPE_2D,
                                     .format = show, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
         VK_CHECK(vkCreateImageView(g_vk.dev, &vi, NULL, &gsc.im[i].view));
         VkDescriptorSetAllocateInfo si = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = set_pool,
                                           .descriptorSetCount = 1, .pSetLayouts = &set_layout};
         VK_CHECK(vkAllocateDescriptorSets(g_vk.dev, &si, &gsc.im[i].set));
-        VkDescriptorImageInfo di = {.imageView = gsc.im[i].view, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo di = {.imageView = gsc.im[i].view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
         VkWriteDescriptorSet wr = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = gsc.im[i].set, .descriptorCount = 1,
                                    .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di};
         vkUpdateDescriptorSets(g_vk.dev, 1, &wr, 0, NULL);
@@ -478,15 +497,15 @@ VK_FUNC("vkCreateSwapchainKHR", g_vkCreateSwapchainKHR) {
     *A(VkSwapchainKHR *, 3) = SWAPCHAIN;
     c->x[0] = VK_SUCCESS;
 }
-VK_FUNC("vkDestroySwapchainKHR", g_vkDestroySwapchainKHR) {
+GUEST_VK("vkDestroySwapchainKHR", g_vkDestroySwapchainKHR) {
     if (A(VkSwapchainKHR, 1) == SWAPCHAIN) swapchain_free();
 }
-VK_FUNC("vkGetSwapchainImagesKHR", g_vkGetSwapchainImagesKHR) {
+GUEST_VK("vkGetSwapchainImagesKHR", g_vkGetSwapchainImagesKHR) {
     VkImage im[GIMAGES];
     for (uint32_t i = 0; i < gsc.n; i++) im[i] = gsc.im[i].img;
     c->x[0] = (uint32_t)give_list(A(uint32_t *, 2), A(void *, 3), im, gsc.n, sizeof im[0]);
 }
-VK_FUNC("vkAcquireNextImageKHR", g_vkAcquireNextImageKHR) {
+GUEST_VK("vkAcquireNextImageKHR", g_vkAcquireNextImageKHR) {
     VkSemaphore sem = A(VkSemaphore, 3);
     VkFence fence = A(VkFence, 4);
     *A(uint32_t *, 5) = gsc.next;
@@ -511,10 +530,6 @@ void vk_game_rect(float r[4]) {
         memcpy(&r[i], &b, 4);
     }
     if (r[2] <= 0 || r[3] <= 0) r[0] = r[1] = 0, r[2] = r[3] = 1;  // (nothing presented yet)
-}
-
-static void image_back(VkCommandBuffer cb, void *arg) {
-    vk_image_barrier(cb, (VkImage)arg, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 }
 
 // LARECOMP_SHOT_AT=<frame>,...: the window at those frames -> build/frames/frame_N.png (or LARECOMP_SHOT_DIR);
@@ -562,7 +577,7 @@ static void draw_frame(int idx, const VkSemaphore *waits, uint32_t nwaits) {
     }
     VkCommandBuffer cb = vk_frame_cmd();
     vk_frame_wait_for(waits, nwaits);
-    vk_image_barrier(cb, gsc.im[idx].img, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    vk_image_barrier(cb, gsc.im[idx].img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL);  // (drawn before it's read)
     vk_frame_pass(black);
     present_pipeline();
     float dw = (float)g_vk.sc_extent.width, dh = (float)g_vk.sc_extent.height, ga = (float)gsc.width / (float)gsc.height;
@@ -585,7 +600,6 @@ static void draw_frame(int idx, const VkSemaphore *waits, uint32_t nwaits) {
         if (e && strtoull(e, NULL, 10) == total_frames + 1) { extern void menu_test_open(void); menu_test_open(); }
     }
     menu_render((void *)cb, g_vk.sc_extent.width, g_vk.sc_extent.height);
-    vk_frame_after(image_back, (void *)gsc.im[idx].img);
     bool last = false;
     vk_frame_end(shot_for(total_frames + 1, &last));
     if (last) { log_finish("a test's shot was taken"); fflush(stderr); _exit(0); }
@@ -608,7 +622,7 @@ static void pace(void) {
     next += period;
 }
 
-VK_FUNC("vkQueuePresentKHR", g_vkQueuePresentKHR) {
+GUEST_VK("vkQueuePresentKHR", g_vkQueuePresentKHR) {
     const VkPresentInfoKHR *pi = A(const VkPresentInfoKHR *, 1);
     int idx = pi->swapchainCount ? (int)pi->pImageIndices[0] : 0;
     if (idx < 0 || (uint32_t)idx >= gsc.n) FATAL("present of image %d of %u\n", idx, gsc.n);
@@ -633,10 +647,15 @@ VK_FUNC("vkQueuePresentKHR", g_vkQueuePresentKHR) {
     prev = t;
     frames++;
     if (now - last_ns >= 2000000000ull) {
+        static uint64_t passes0, splits0;
+        uint64_t passes, splits;
+        vk_guest_cmd_stats(&passes, &splits);
         if (last_ns)
-            LOG("[vk] t=%.1f frame %llu %.1f fps max %.0f ms, %u shaders, %u pipelines (%.1f s), %llu MB in %u blocks\n", t,
+            LOG("[vk] t=%.1f frame %llu %.1f fps max %.0f ms, %u shaders, %u pipelines (%.1f s), %llu MB in %u blocks, %.1f passes a frame (%.1f split)\n", t,
                 (unsigned long long)total_frames, frames * 1e9 / (double)(now - last_ns), max_gap * 1000.0, n_modules, n_pipelines,
-                pipeline_ns / 1e9, (unsigned long long)(mem_bytes >> 20), mem_count);
+                pipeline_ns / 1e9, (unsigned long long)(mem_bytes >> 20), mem_count, (double)(passes - passes0) / (double)frames,
+                (double)(splits - splits0) / (double)frames);
+        passes0 = passes, splits0 = splits;
         max_gap = 0, frames = 0, last_ns = now;
     }
     c->x[0] = VK_SUCCESS;
