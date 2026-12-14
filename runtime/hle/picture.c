@@ -45,7 +45,10 @@ bool widescreen_allowed(void) { return g_settings.aspect == ASPECT_UNLOCKED; }
 // ---- the game's numbers (tools/patches.py)
 static uint32_t f2b(float f) { uint32_t b; memcpy(&b, &f, 4); return b; }
 static float b2f(uint32_t b) { float f; memcpy(&f, &b, 4); return f; }
-uint32_t rt_screen_width(uint32_t w) { return (uint32_t)lroundf((float)w * picture_shape() / 2) * 2; }
+// While on, the calling thread's 2D is the game's own 16:9 width (what it draws into a texture, not for the screen)
+static _Thread_local bool own_width;
+void rt_screen_own_width(uint32_t on) { own_width = on; }
+uint32_t rt_screen_width(uint32_t w) { return own_width ? w : (uint32_t)lroundf((float)w * picture_shape() / 2) * 2; }
 uint32_t rt_screen_width_f(uint32_t bits) { return f2b((float)rt_screen_width((uint32_t)b2f(bits))); }
 uint32_t rt_layout_adjust(uint32_t bits) { return f2b(b2f(bits) / picture_shape()); }
 uint32_t rt_screen_aspect(uint32_t bits) { return f2b(b2f(bits) * picture_shape()); }
