@@ -84,6 +84,8 @@ On the start screen, **Settings > Files**:
 - **Mods**: put a mod's folder, with its `romfs` folder in it, into `mods/smg1` (Super Mario Galaxy) or `mods/smg2` (Super
   Mario Galaxy 2). Where two mods change the same file, the upper one in the list is used. Code patches (`exefs`) don't
   work: the games' code is compiled ahead of time.
+- **Texture packs** are mods too: PNG files in `<mod>/romfs/data/ondemand_texture_replace/MarioGalaxy/`, each named for the
+  texture it replaces (`<hash>.png`, as the games' own better textures in that folder are). They can be any size.
 
 ## Keyboard and mouse
 
