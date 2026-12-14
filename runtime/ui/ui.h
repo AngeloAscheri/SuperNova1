@@ -49,12 +49,18 @@ void star(float x, float y, float r, ImU32 fill, ImU32 edge, float turn = 0);  /
 void sky(float dim = 0);                                                      // the background; dim: 0 as it is .. 1 black
 uint64_t picture(const void *rgba, int w, int h);                             // a texture
 void image(uint64_t tex, Box b, float alpha = 1);
+// A button's sign, for what's being played with (runtime/vk/signs.h: SIGN_*, BIND_*), that high, its left at x and its
+// middle at y: how wide it is. And a line of them with what they do, its middle (align 0.5) or its right end (1) at x
+float sign(int what, float x, float y, float size);
+struct Hint { std::vector<int> signs; std::string text; };
+void hints(float x, float y, const std::vector<Hint> &list, float align = 0.5f, float size = 26, ImU32 color = IM_COL32(200, 232, 244, 255));
 
 // A list of settings, the same in the game and at the start screen: rows with a name, a value that left and right (or the
 // mouse) change, and a line on what it does for the one pointed at. Scrolls.
 struct Row {
     std::string name, help, id;          // (id: where two have the same name)
     std::function<std::string()> value;  // none: a button
+    std::function<int()> sign;           // a button's sign before its value (-1: none now)
     std::function<void(int)> step;       // -1, +1
     std::function<void()> choose;        // OK on it
     std::function<float()> bar;          // a slider's place, 0..1
@@ -76,3 +82,4 @@ void choose_folder(void (*done)(void *what_for, const char *path), void *what_fo
 void open_link(const char *url);
 // The tabs and the page under them, in a panel: both places' settings. False: back was pressed
 bool settings_draw(ui::Box b, bool in_game);
+std::vector<ui::Hint> settings_hints(void);  // the line under it

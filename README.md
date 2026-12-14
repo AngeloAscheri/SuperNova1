@@ -31,7 +31,8 @@ graphics run on your graphics card's Vulkan driver.
 - **No gyro needed anywhere**: rays, star balls and gliders can be steered with the left stick too
 - Cutscenes and movies can be **skipped**, and the game **fast-forwarded**
 - Any button and key can be changed; the controller you pick up is the one that plays
-- The buttons the game names are your controller's - Xbox, PlayStation, Switch - or the keyboard's keys, as you have them set
+- The buttons the games name are your controller's - Xbox, PlayStation, Switch - or your keys and mouse, as you have them set,
+  from the texts to the help page and the pictures on tilting and spinning; pick up another device and they change with it
 - A menu in the game (F1, or Back + Start on a controller) for the frame rate, resolution, controls, sound and cheats; the
   game stands still behind it
 - Your save from an emulator or a Switch backup, brought over on the start screen

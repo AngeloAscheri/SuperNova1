@@ -650,7 +650,11 @@ static void wiimote_motion(SixAxisState *s) {
     s->attributes = 1;
 }
 
-static bool sensor_on(void) { return g_settings.gyro && motion_available(); }
+// (the keyboard and mouse played with: not the gyro of a controller that lies by)
+bool input_keys_in_use(void);  // runtime/hle/input.c
+static bool sensor_on(void) { return g_settings.gyro && motion_available() && !input_keys_in_use(); }
+bool motion_gyro_on(void) { return sensor_on(); }  // (runtime/vk/signs.c: what "shake" and "tilt" show)
+bool motion_stick_tilts(void) { return g_settings.stick_tilt == TILT_ALWAYS || (g_settings.stick_tilt == TILT_NO_GYRO && !sensor_on()); }
 // No gyro (or Gyro off), with the stick pointer on: the game sees a controller held level and still. Without any
 // sensor its pointer goes away again as soon as R has brought it up.
 static bool level_on(void) { return !sensor_on() && g_settings.stick_pointer; }
@@ -667,10 +671,10 @@ void motion_tilt_stick(float x, float y) {
 bool motion_tilting(void) { return tilting; }  // (pointer.c: the pointer isn't the tilt's then)
 static bool tilt_on(void) {
     const int what = game_tilts();
-    return tilting = what && (g_settings.stick_tilt == TILT_ALWAYS || (g_settings.stick_tilt == TILT_NO_GYRO && !sensor_on()));
+    return tilting = what && motion_stick_tilts();
 }
 static bool tilt_stick(float v[2]) {
-    if (g_settings.stick_tilt == TILT_NEVER || (g_settings.stick_tilt == TILT_NO_GYRO && sensor_on())) return false;
+    if (!motion_stick_tilts()) return false;
     for (int i = 0; i < 2; i++) {
         uint32_t b = tilt_bits[i];
         memcpy(&v[i], &b, 4);

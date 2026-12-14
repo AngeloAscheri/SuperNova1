@@ -20,13 +20,14 @@ extern "C" {
 #include "../rt.h"
 #include "../saveimport.h"
 #include "../settings.h"
+#include "../vk/signs.h"
 #include "menu.h"
 bool menu_is_open(void);
 void menu_test_open(void);
 bool menu_input_captured(void);
 int menu_keyboard_run(const char *initial, int max_len, char *out, int cap);
 SDL_Window *ui_window(void);
-bool input_keys_in_use(void);  // runtime/hle/input.c
+void input_pointer_event(const SDL_Event *e);  // runtime/hle/input.c
 double vk_shown_rate(void);  // runtime/vk/guest.c: pictures a second, just now
 }
 using namespace ui;
@@ -139,8 +140,9 @@ static Page controls(bool) {
     Page p;
     p.name = "Controls";
     p.rows.push_back(heading("Star Pointer"));
-    p.rows.push_back(toggle("Pointer on the left stick", "Hold R and the left stick moves the Star Pointer while Mario stands still; tap R to put it back in the middle. "
-                            "A controller with a gyro points with it as well.", &g_settings.stick_pointer));
+    const std::string r = bind_pad_label(g_bind_pad[BIND_R]);
+    p.rows.push_back(toggle("Pointer on the left stick", ("Hold " + r + " and the left stick moves the Star Pointer while Mario stands still; tap " + r + " to put it back in the middle. "
+                            "A controller with a gyro points with it as well.").c_str(), &g_settings.stick_pointer));
     Row speed = slider("Pointer speed", "How fast the stick moves it.", &g_settings.stick_pointer_speed, 25, 400, 25, percent);
     speed.enabled = [] { return g_settings.stick_pointer; };
     p.rows.push_back(speed);
@@ -151,8 +153,8 @@ static Page controls(bool) {
     p.rows.push_back(heading("Controller"));
     p.rows.push_back(choice("Face buttons", "By their labels: A is A wherever it is. As on a Switch: by place, A on the right. Xbox: A at the bottom.",
                             {"By their labels", "As on a Switch"}, [] { return g_settings.face_buttons; }, [](int i) { g_settings.face_buttons = i; }));
-    p.rows.push_back(choice("Buttons shown", "The button signs in the game. Automatic: those of what you play with, a controller's or the keyboard's, as you have them set on the Buttons page.",
-                            {"Automatic", "Switch", "Xbox", "PlayStation", "Keyboard"}, [] { return g_settings.button_icons; }, [](int i) { g_settings.button_icons = i; }));
+    p.rows.push_back(choice("Buttons shown", "The button signs in the games and in these menus. Automatic: those of what you play with, a controller's or the keyboard's and mouse's, as you have them set on the Buttons page.",
+                            {"Automatic", "Switch", "Xbox", "PlayStation", "Keyboard and mouse"}, [] { return g_settings.button_icons; }, [](int i) { g_settings.button_icons = i; }));
     p.rows.push_back(slider("Left stick's dead zone", "How far it has to move before anything does. More if Mario walks on his own.", &g_settings.deadzone[0], 0, DEADZONE_MAX, 0.01f, share));
     p.rows.push_back(slider("Right stick's dead zone", "The same for the camera.", &g_settings.deadzone[1], 0, DEADZONE_MAX, 0.01f, share));
     p.rows.push_back(toggle("Rumble", "The controller shakes when the game says so.", &g_settings.rumble));
@@ -183,6 +185,11 @@ static Page buttons(bool) {
             if (bind_capture_active(&d, &s, &ms) && d == dev && s == slot) return std::string("Press it now ") + num((ms + 999) / 1000);
             return std::string(dev == BIND_DEV_PAD ? bind_pad_label(g_bind_pad[slot]) : bind_key_label(g_bind_key[slot]));
         };
+        r.sign = [dev, slot] {
+            int d, s, ms;
+            const bool now_set = bind_capture_active(&d, &s, &ms) && d == dev && s == slot;
+            return now_set || (dev == BIND_DEV_KEY && !g_bind_key[slot]) ? -1 : (dev == BIND_DEV_PAD ? SIGN_PAD : SIGN_KEY) + slot;
+        };
         r.choose = [dev, slot] { bind_capture_begin(dev, slot); };
         return r;
     };
@@ -208,7 +215,9 @@ static Page game_page(bool in_game) {
     p.name = "Game";
     p.rows.push_back(choice("Language", in_game ? "The game's text. From the next start on." : "The game's text. Automatic: your computer's language.", names,
                             [] { return g_settings.language; }, [](int i) { g_settings.language = i; }));
-    p.rows.push_back(choice("Fast-forward", "How fast the game runs while F4 is held, or Back and the right trigger on a controller. Start skips a cutscene.",
+    const std::string on_pad = std::string(bind_pad_label(SDL_GAMEPAD_BUTTON_BACK)) + " and " + bind_pad_label(PADB_RTRIGGER);
+    p.rows.push_back(choice("Fast-forward", ("How fast the game runs while F4 is held, or " + on_pad + " on a controller. " + bind_pad_label(g_bind_pad[BIND_PLUS]) + ", or " +
+                                             bind_key_label(g_bind_key[BIND_PLUS]) + " on the keyboard, skips a cutscene.").c_str(),
                             {"2 times", "3 times", "4 times"}, [] { return g_settings.fast_forward - 2; }, [](int i) { g_settings.fast_forward = i + 2; }));
     if (!in_game) p.rows.push_back(toggle("Look for updates", "The start screen asks GitHub for a newer NovaRecomp.", &g_settings.check_updates));
     if (in_game) {
@@ -319,6 +328,12 @@ std::vector<Page> settings_pages(bool in_game) {
     return p;
 }
 
+static bool signs_keys(void) {
+    SignsState s;
+    signs_state(&s);
+    return s.icons == SIGNS_KEYS;
+}
+std::vector<Hint> settings_hints(void) { return {{{SIGN_OK}, "Choose"}, {{SIGN_BACK}, "Back"}, {{SIGN_TAB_LEFT, SIGN_TAB_RIGHT}, "Pages"}}; }
 static int tab;
 bool settings_draw(Box b, bool in_game) {
     std::vector<Page> pages = settings_pages(in_game);
@@ -402,7 +417,8 @@ extern "C" void menu_apply_window_requests(void *w) {
     }
 }
 
-// (test) LARECOMP_UI_KEYS=<picture>:<key>,...: keys pressed at those pictures of the interface's own
+// (test) LARECOMP_UI_KEYS=<picture>:<key>,...: keys pressed at those pictures of the interface's own; "pad" and "keyboard":
+// a button of each, as any event says what's being played with
 void ui_test_keys(void) {
     static const char *const names[] = {"", "up", "down", "left", "right", "ok", "back", "tableft", "tabright", "menu"};
     static long n;
@@ -415,16 +431,14 @@ void ui_test_keys(void) {
         const char *k = end + 1, *stop = strchr(k, ',');
         size_t l = stop ? (size_t)(stop - k) : strlen(k);
         if (at == n)
+        {
             for (int i = 1; i < 10; i++) if (strlen(names[i]) == l && !strncmp(k, names[i], l)) press((Key)i);
+            SDL_Event d = {};
+            d.type = !strncmp(k, "pad", 3) ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_KEY_DOWN, d.key.scancode = SDL_SCANCODE_A;
+            if (!strncmp(k, "pad", 3) || !strncmp(k, "keyboard", 8)) input_pointer_event(&d);
+        }
         e = stop ? stop + 1 : NULL;
     }
-}
-
-// What skips a cutscene, in the words of the device in use: whatever Plus is set to (runtime/hle/skip.c)
-static std::string skip_button() {
-    const int icons = g_settings.button_icons;
-    std::string n = icons == 4 || (!icons && input_keys_in_use()) ? bind_key_label(g_bind_key[BIND_PLUS]) : bind_pad_label(g_bind_pad[BIND_PLUS]);
-    return n == "Escape" ? "Esc" : n == "Menu" ? "Start" : n;
 }
 
 extern "C" void menu_render(void *cmd, uint32_t w, uint32_t h) {
@@ -437,11 +451,13 @@ extern "C" void menu_render(void *cmd, uint32_t w, uint32_t h) {
         dl->AddRectFilled(ImVec2(0, 0), ImVec2((float)w, (float)h), IM_COL32(0, 8, 30, 120));
         float pw = 1240, ph = 900;
         if (!settings_draw({(W - pw) / 2, (H - ph) / 2 - 20, pw, ph}, true)) set_open(false);
-        text(SMALL, 26, W / 2, H - 46, SOFT, "B back     LB / RB pages     Back + Start or F1 closes", 0.5f, true);
+        std::vector<Hint> line = settings_hints();
+        line.push_back({signs_keys() ? std::vector<int>{SIGN_MENU} : std::vector<int>{SIGN_MENU_HELD, SIGN_MENU}, "Close"});
+        hints(W / 2, H - 46, line);
     }
     if (!show && (dark || hint)) {
         if (dark) star(W - 70, H - 64, 30, YELLOW, WHITE, (float)(now * 3));
-        else text(NORMAL, 32, W - 40, H - 32, WHITE, (skip_button() + ": skip").c_str(), 1, true);  // (below the game's own button there)
+        else hints(W - 40, H - 36, {{{BIND_PLUS}, "Skip"}}, 1, 30, WHITE);  // (whatever Plus is on: skip.c; below the game's own button there)
     }
     if (!show && fast)  // two arrows
         for (int i = 0; i < 2; i++) {

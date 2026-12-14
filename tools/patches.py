@@ -129,6 +129,12 @@ TILT = {
     },
 }
 
+# ---- The texts, as they're loaded: "tilt" and "aim" get signs of their own (runtime/hle/messages.c)
+MESSAGES = {
+    'smg1': {0x2773e4: after('rt_messages_bmg', 20, 0)},  # MessageData's constructor, with both its files
+    'smg2': {0xa01ec: after('rt_messages_msbt', 0)},      # LMS_InitMessage
+}
+
 def skip_movie(gen, a):
     """After MR::isActiveMoviePlayer(): on to the part that ends the movie, when asked to"""
     to = a - 0x3114c0 + 0x311564
@@ -178,8 +184,8 @@ CHEATS = {
 }
 
 GAMES = {  # main's build id (its first digits) -> its tables
-    '0b4724e22d51a00b': [PICTURE['smg1'], RESOLUTION['smg1'], WARP['smg1'], TILT['smg1'], SKIP['smg1'], CHEATS['smg1']],
-    'c3225b609ad4f3ba': [PICTURE['smg2'], RESOLUTION['smg2'], TILT['smg2'], SKIP['smg2'], CHEATS['smg2']],
+    '0b4724e22d51a00b': [PICTURE['smg1'], RESOLUTION['smg1'], WARP['smg1'], TILT['smg1'], SKIP['smg1'], CHEATS['smg1'], MESSAGES['smg1']],
+    'c3225b609ad4f3ba': [PICTURE['smg2'], RESOLUTION['smg2'], TILT['smg2'], SKIP['smg2'], CHEATS['smg2'], MESSAGES['smg2']],
 }
 
 
