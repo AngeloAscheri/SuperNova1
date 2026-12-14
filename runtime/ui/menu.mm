@@ -121,6 +121,16 @@ static Page video(bool) {
                             {"On", "Strict", "Off"}, [] { return g_settings.vsync_mode == VSYNC_IMMEDIATE ? 2 : g_settings.vsync_mode == VSYNC_FIFO ? 1 : 0; },
                             [](int i) { g_settings.vsync_mode = i == 2 ? VSYNC_IMMEDIATE : i == 1 ? VSYNC_FIFO : VSYNC_MAILBOX; }));
     p.rows.push_back(toggle("Show the frame rate", "Pictures a second, in the corner.", &g_settings.show_fps));
+    p.rows.push_back(heading("HDR"));
+    p.rows.push_back(toggle("HDR", "Stars, fire and glows brighter than white, on a display that has HDR switched on in the system's settings. From the next start on.", &g_settings.hdr));
+    auto nits = [](float v) { return num(roundf(v), " nits"); };
+    Row peak = slider("The display's peak", "The brightest it can show.", &g_settings.hdr_peak, 400, 4000, 50, nits), white = slider("White", "How bright ordinary white is, the menus' too.", &g_settings.hdr_white, 80, 400, 10, nits),
+        boost = slider("Bright parts", "How far what's near white goes towards the peak.", &g_settings.hdr_boost, 0, 1, 0.05f, [](float v) { return num(roundf(v * 100), "%"); });
+    peak.enabled = white.enabled = boost.enabled = [] { return g_settings.hdr; };
+    p.rows.push_back(peak), p.rows.push_back(white), p.rows.push_back(boost);
+    Row back = action("These three as they were", "", [] { g_settings.hdr_peak = 1000, g_settings.hdr_white = 200, g_settings.hdr_boost = 0.4f, changed(); });
+    back.enabled = boost.enabled;
+    p.rows.push_back(back);
     return p;
 }
 static Page controls(bool) {

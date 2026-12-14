@@ -69,6 +69,8 @@ static void create_instance(void) {
     bool validate = getenv("LARECOMP_VK_VALIDATION") != NULL;
     if (validate && !has_ext(ie, n, VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) validate = false;
     if (validate) ext[n_ext++] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+    for (uint32_t i = 0; i < n; i++)
+        if (!strcmp(ie[i].extensionName, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME)) ext[n_ext++] = VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME, g_vk.colorspaces = true;
     free(ie);
     const char *layers[] = {"VK_LAYER_KHRONOS_validation"};
     uint32_t loader = VK_API_VERSION_1_0;
@@ -208,6 +210,7 @@ static void create_device(void) {
 #endif
     bool indexing = g_vk.api < VK_API_VERSION_1_2 && has_ext(ep, ne, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
     if (indexing) ext[n_ext++] = VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME;
+    if (has_ext(ep, ne, VK_EXT_HDR_METADATA_EXTENSION_NAME)) ext[n_ext++] = VK_EXT_HDR_METADATA_EXTENSION_NAME;
     free(ep);
     g_fault_ext = fault;
     VkPhysicalDeviceFaultFeaturesEXT ff = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT, .deviceFault = VK_TRUE};
@@ -465,6 +468,25 @@ static void create_swapchain(void) {  // (the device idle)
     VkSurfaceFormatKHR sf = fmts[0];  // scanout shows the bytes the game wrote: a UNORM swapchain
     for (uint32_t i = 0; i < nf; i++)
         if (fmts[i].format == VK_FORMAT_B8G8R8A8_UNORM && fmts[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) { sf = fmts[i]; break; }
+    {   // HDR: where the display has it switched on (from the start on: the pipelines are made for one or the other)
+        static int hdr = -1;
+        static bool any;
+        if (hdr < 0) {
+            const char *e = getenv("LARECOMP_HDR");  // (test) 1: whatever the display says; 2: into an ordinary 10-bit window too
+            any = e && atoi(e) == 2;
+            const SDL_DisplayID d = SDL_GetDisplayForWindow(window);
+            const bool on = d && SDL_GetBooleanProperty(SDL_GetDisplayProperties(d), SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN, false);
+            bool offered = false;
+            for (uint32_t i = 0; i < nf; i++) offered |= any || fmts[i].colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
+            hdr = (g_settings.hdr || e) && g_vk.colorspaces && offered && (on || e);
+            if (g_settings.hdr || e) LOG("[hdr] %s (the display has it %s, the driver %s)\n", hdr ? "on" : "off", on ? "on" : "off", offered ? "offers it" : "doesn't offer it");
+        }
+        for (uint32_t i = 0; i < nf && hdr; i++)
+            if ((any || fmts[i].colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT) && (fmts[i].format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || fmts[i].format == VK_FORMAT_A2R10G10B10_UNORM_PACK32)) {
+                sf = fmts[i], g_vk.hdr = true;
+                break;
+            }
+    }
     uint32_t count = caps.minImageCount + 1;
     if (caps.maxImageCount && count > caps.maxImageCount) count = caps.maxImageCount;
     if (count > 8) count = 8;
@@ -481,7 +503,8 @@ static void create_swapchain(void) {  // (the device idle)
         vkDestroyImageView(g_vk.dev, g_vk.sc_views[i], NULL);
     }
     if (old) vkDestroySwapchainKHR(g_vk.dev, old, NULL);
-    make_pass(sf.format);
+    make_pass(g_vk.hdr ? vk_hdr_format() : sf.format);
+    if (g_vk.hdr) vk_hdr_window(sf.format, ext.width, ext.height), vk_hdr_metadata();
     g_vk.sc_format = sf.format;
     g_vk.sc_extent = ext;
     g_vk.sc_count = 8;
@@ -490,7 +513,7 @@ static void create_swapchain(void) {  // (the device idle)
         VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = g_vk.sc_images[i],
                                     .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = sf.format, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
         VK_CHECK(vkCreateImageView(g_vk.dev, &vi, NULL, &g_vk.sc_views[i]));
-        VkFramebufferCreateInfo fi = {.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = g_vk.pass, .attachmentCount = 1,
+        VkFramebufferCreateInfo fi = {.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = g_vk.hdr ? vk_hdr_out_pass() : g_vk.pass, .attachmentCount = 1,
                                       .pAttachments = &g_vk.sc_views[i], .width = ext.width, .height = ext.height, .layers = 1};
         VK_CHECK(vkCreateFramebuffer(g_vk.dev, &fi, NULL, &g_vk.sc_fbs[i]));
     }
@@ -571,7 +594,7 @@ void vk_frame_pass(const float clear[4]) {
     VkCommandBuffer cb = slots[cur_slot].cb;
     VkClearValue cv = {.color.float32 = {clear[0], clear[1], clear[2], clear[3]}};
     VkRenderPassBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = g_vk.pass,
-                                .framebuffer = g_vk.sc_fbs[frame.image], .renderArea = {{0, 0}, g_vk.sc_extent},
+                                .framebuffer = g_vk.hdr ? vk_hdr_framebuffer() : g_vk.sc_fbs[frame.image], .renderArea = {{0, 0}, g_vk.sc_extent},
                                 .clearValueCount = 1, .pClearValues = &cv};
     vkCmdBeginRenderPass(cb, &bi, VK_SUBPASS_CONTENTS_INLINE);
     VkViewport vp = {0, 0, (float)g_vk.sc_extent.width, (float)g_vk.sc_extent.height, 0, 1};
@@ -603,6 +626,7 @@ void vk_frame_end(const char *shot_path) {
     Slot *s = &slots[cur_slot];
     VkCommandBuffer cb = s->cb;
     vkCmdEndRenderPass(cb);
+    if (g_vk.hdr) vk_hdr_finish(cb, g_vk.sc_fbs[frame.image]);
     VkImage img = g_vk.sc_images[frame.image];
     uint32_t w = g_vk.sc_extent.width, h = g_vk.sc_extent.height;
     VkHostBuf shot = {0};
@@ -638,7 +662,8 @@ void vk_frame_end(const char *shot_path) {
         VK_CHECK(vkWaitForFences(g_vk.dev, 1, &s->fence, VK_TRUE, UINT64_MAX));
         uint8_t *px = shot.ptr;
         bool bgr = g_vk.sc_format == VK_FORMAT_B8G8R8A8_UNORM || g_vk.sc_format == VK_FORMAT_B8G8R8A8_SRGB;
-        for (uint64_t i = 0; i < (uint64_t)w * h; i++) {
+        if (g_vk.hdr) vk_hdr_to_png(px, (uint64_t)w * h);
+        else for (uint64_t i = 0; i < (uint64_t)w * h; i++) {
             if (bgr) { uint8_t t = px[i * 4]; px[i * 4] = px[i * 4 + 2]; px[i * 4 + 2] = t; }
             px[i * 4 + 3] = 255;
         }
