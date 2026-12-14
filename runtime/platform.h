@@ -44,6 +44,11 @@ void plat_mem_describe(uint64_t addr, char *buf, size_t n);
 // ---- time
 uint64_t plat_now_ns(void);                // monotonic
 void plat_sleep_until_ns(uint64_t t);      // precise wait for plat_now_ns() >= t
+// The game's own sleeps (svcSleepThread, at most 50 ms). Hagi's threads - the one decoding the GPU's command stream, the
+// one feeding the GPU - look for work every 100 ns; a sleep that short takes 1 to 1.5 ms on Windows, and with a few
+// of those waits after one another Galaxy 2's file select ran at 36 FPS. So there a thread that just did something
+// spins for a millisecond before it sleeps for real; elsewhere such a sleep takes a few microseconds.
+void plat_sleep_guest(uint64_t ns);
 void plat_thread_realtime(uint64_t period_ns);  // periodic timing thread (vsync): don't coalesce its timers
 void plat_thread_background(void);  // work that can wait (shader builds): the game's threads come first
 // The calling thread is one of the frame's critical threads: on Windows, no power throttling (EcoQoS) for it and, on a
@@ -92,6 +97,10 @@ void plat_print_backtrace(void);
 // (runtime/nvn/vulkan/exec.c vk_pace_frame) - spends its busy time between those frames, sampled every millisecond
 // of it, written as counts by function to build/samples.txt (LARECOMP_SAMPLE_OUT): runtime/sampleprof.c
 void plat_sample_frame(uint64_t frame);
+// (test) LARECOMP_TIMELINE=<frame>:<count>: in those frames, what each game thread waited for or gave the GPU, and how long
+extern volatile int g_timeline;
+void timeline_frame(uint64_t frame);
+void timeline_note(const char *what, uint64_t arg, uint64_t since_ns);  // (since_ns: plat_now_ns before it)
 void plat_fatal_notice(void);  // a fatal error is about to end the process: tell the user (Windows release: message box)
 void plat_crash_handler_install(void);  // per thread where the OS needs it (alternate signal stack)
 // Called by the crash handler (runtime/dispatch.c): true = fault handled (watchpoint), resume.

@@ -15,6 +15,7 @@
 #ifndef _WIN32
 #define _GNU_SOURCE
 #endif
+#include "kernel.h"
 #include "log.h"
 
 #include <ctype.h>
@@ -1040,7 +1041,13 @@ void log_frame_presented(void) {
     frames++, sum += d;
     if (d > worst) worst = d;
     over25 += d > 0.025, over100 += d > 0.100;
-    if (now - since < 30.0) return;
+    static double every;
+    if (!every) every = getenv("LARECOMP_PERF_EVERY") ? atof(getenv("LARECOMP_PERF_EVERY")) : 30.0;  // (test)
+    if (now - since < every) return;
+    char loads[400];
+    static double loads_at;
+    kernel_thread_loads(loads_at ? now - loads_at : 0, loads, sizeof loads);
+    loads_at = now;
     long long total, free_mb, used;
     memory_mb(&total, &free_mb, &used);
     const char *gpu = log_gpu_memory(), *ours = g_gpu_mem_fn ? g_gpu_mem_fn() : "";
@@ -1048,5 +1055,6 @@ void log_frame_presented(void) {
             "100 ms; memory: NovaRecomp %lld MB, %lld MB of %lld MB free%s%s%s%s\n", frames / (now - since), now - since,
             frames ? sum / frames * 1000.0 : 0.0, worst * 1000.0, over25, over100, used, free_mb, total,
             gpu[0] ? "; GPU memory: " : "", gpu, ours[0] ? "; Vulkan: " : "", ours);
+    if (loads[0]) fprintf(stderr, "[perf] CPU time of the game's threads: %s\n", loads);
     since = now, worst = sum = 0, frames = over25 = over100 = 0;
 }

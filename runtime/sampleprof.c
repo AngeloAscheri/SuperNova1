@@ -1,6 +1,6 @@
 // (test) LARECOMP_SAMPLE=<from>:<to>: a sampling profile of the game's graphics thread - the game's rendering code and
-// our command translation in it (runtime/nvn/vulkan/exec.c vk_pace_frame calls plat_sample_frame each presented
-// frame) - between those frames. Every millisecond the thread is busy, where it is (and on Windows the calls that led
+// our command translation in it (runtime/vk/guest.c's vkQueuePresentKHR calls plat_sample_frame each
+// presented frame) - between those frames. Every millisecond the thread is busy, where it is (and on Windows the calls that led
 // there) is taken; at <to> the samples are written to build/samples.txt (LARECOMP_SAMPLE_OUT), one line each, where
 // it was first and then its callers, separated by ';':
 //   f_<guest address>      the game's code (runtime/dispatch.c rt_host_fn_name)
@@ -23,6 +23,26 @@
 #include "rt.h"
 
 const char *rt_host_fn_name(uint64_t pc, uint64_t *offset);  // runtime/dispatch.c
+
+volatile int g_timeline;
+static uint64_t g_timeline_t0;
+void timeline_frame(uint64_t frame) {
+    static long from = -2, count;
+    if (from == -2) {
+        const char *e = getenv("LARECOMP_TIMELINE");
+        if (!e || sscanf(e, "%ld:%ld", &from, &count) != 2) from = -1;
+    }
+    if (from < 0) return;
+    if ((long)frame == from) g_timeline_t0 = plat_now_ns(), g_timeline = 1;
+    if ((long)frame == from + count) g_timeline = 0;
+    if (g_timeline) LOG("[time] %8.2f ---- frame %llu presented\n", (double)(plat_now_ns() - g_timeline_t0) / 1e6, (unsigned long long)frame);
+}
+void timeline_note(const char *what, uint64_t arg, uint64_t since) {
+    extern unsigned rt_thread_id(void);  // kernel.c
+    uint64_t now = plat_now_ns();
+    LOG("[time] %8.2f thread %x: %s %llx took %.2f ms\n", (double)(int64_t)(since - g_timeline_t0) / 1e6, rt_thread_id(), what,
+        (unsigned long long)arg, (double)(now - since) / 1e6);
+}
 
 #define DEPTH 16
 #define SAMPLE_MAX (1u << 17)  // (over 2 minutes of busy time)

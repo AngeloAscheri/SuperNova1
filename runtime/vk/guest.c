@@ -17,6 +17,7 @@
 #include "../settings.h"
 #include "../ui/menu.h"
 #include "../log.h"
+#include "../platform.h"
 #include "guest.h"
 #include "renderer.h"
 #include "vk.h"
@@ -135,10 +136,12 @@ PASS(vkDestroyCommandPool, 2)
 
 // ================================================================== queue
 GUEST_VK("vkQueueSubmit", g_vkQueueSubmit) {
+    uint64_t t0 = plat_now_ns();
     vk_queue_lock();
     vk_guest_images_ready();
     VkResult r = vkQueueSubmit(g_vk.queue, A(uint32_t, 1), A(const VkSubmitInfo *, 2), A(VkFence, 3));
     vk_queue_unlock();
+    if (g_timeline) timeline_note("submit, fence", c->x[3], t0);
     if (r == VK_ERROR_DEVICE_LOST) { vk_device_fault_report(); FATAL("vkQueueSubmit: the GPU device was lost\n"); }
     if (r != VK_SUCCESS) LOG("[gvk] vkQueueSubmit: %d\n", r);
     c->x[0] = (uint32_t)r;
@@ -148,6 +151,7 @@ GUEST_VK("vkWaitForFences", g_vkWaitForFences) {
     uint64_t t0 = SDL_GetTicksNS();
     VkResult r = vkWaitForFences(g_vk.dev, A(uint32_t, 1), A(const VkFence *, 2), A(VkBool32, 3), c->x[4]);
     g_blocked_ns += SDL_GetTicksNS() - t0;
+    if (g_timeline) timeline_note("wait for fence", (uint64_t)*A(const VkFence *, 2), plat_now_ns() - (SDL_GetTicksNS() - t0));
     if (r == VK_ERROR_DEVICE_LOST) { vk_device_fault_report(); FATAL("vkWaitForFences: the GPU device was lost\n"); }
     c->x[0] = (uint32_t)r;
 }
@@ -687,7 +691,9 @@ GUEST_VK("vkQueuePresentKHR", g_vkQueuePresentKHR) {
     int idx = pi->swapchainCount ? (int)pi->pImageIndices[0] : 0;
     if (idx < 0 || (uint32_t)idx >= gsc.n) FATAL("present of image %d of %u\n", idx, gsc.n);
     gsc.last = idx;
+    uint64_t tp = plat_now_ns();
     pace();
+    if (g_timeline) timeline_note("pace", 0, tp);
     draw_frame(idx, pi->pWaitSemaphores, pi->waitSemaphoreCount);
     if (pi->pResults) pi->pResults[0] = VK_SUCCESS;
     total_frames++;
@@ -695,6 +701,8 @@ GUEST_VK("vkQueuePresentKHR", g_vkQueuePresentKHR) {
     input_frame(total_frames);
     extern void fnprof_frame(uint64_t frame);
     fnprof_frame(total_frames);
+    plat_sample_frame(total_frames);
+    timeline_frame(total_frames);
     extern void reboot_test_frame(uint64_t frame);  // runtime/main.c (LARECOMP_REBOOT_AT)
     reboot_test_frame(total_frames);
     extern void log_frame_presented(void);  // runtime/log.c ([perf] every 30 s)
