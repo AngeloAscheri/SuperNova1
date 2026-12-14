@@ -60,6 +60,8 @@ Settings g_settings = {
     .fov = FOV_GAME,
     .weapon_fov = FOV_GAME,
     .gyro = true,
+    .stick_pointer = true,
+    .stick_pointer_speed = 100,
     .aniso = 16,
     .mouse_aim = true,
     .mouse_sens = 1.0f,
@@ -315,6 +317,11 @@ void settings_load(void) {
         else if (!strcmp(key, "wiimote_area")) g_settings.wiimote_area = (float)atof(val);
         else if (!strcmp(key, "wiimote_smooth")) g_settings.wiimote_smooth = (float)atof(val);
         else if (!strcmp(key, "gyro")) g_settings.gyro = atoi(val) != 0;
+        else if (!strcmp(key, "stick_pointer")) g_settings.stick_pointer = atoi(val) != 0;
+        else if (!strcmp(key, "stick_pointer_speed")) {
+            float v = (float)atof(val);
+            g_settings.stick_pointer_speed = v >= 25 && v <= 400 ? v : 100;
+        }
         else if (!strcmp(key, "mouse_aim")) g_settings.mouse_aim = atoi(val) != 0;
         else if (!strcmp(key, "mouse_sens")) g_settings.mouse_sens = (float)atof(val);
         else if (!strcmp(key, "mouse_invert")) g_settings.mouse_invert = atoi(val) != 0;
@@ -485,6 +492,7 @@ static void write_settings(void *o) {
         g_settings.hdr, g_settings.hdr_peak, g_settings.hdr_paper, g_settings.hdr_wide, g_settings.hdr_hud);
     put(o, "fov = %d\nweapon_fov = %d\nskippable_cutscenes = %d\ngyro = %d\n", g_settings.fov, g_settings.weapon_fov,
             g_settings.skippable_cutscenes, g_settings.gyro);
+    put(o, "stick_pointer = %d\nstick_pointer_speed = %g\n", g_settings.stick_pointer, g_settings.stick_pointer_speed);
     put(o, "crosshair = %d\n", g_settings.crosshair);
     put(o, "discord_status = %d\nachievements = %d\nachievement_popups = %d\ncompletion_hidden = %d\n", g_settings.discord,
         g_settings.achievements, g_settings.ach_popups,
@@ -558,7 +566,7 @@ static bool key_in(const char *key, size_t klen, const char *const *list, size_t
 static bool logged_key(const char *key, size_t klen) {
     static const char *const skip[] = {"wiimote_mid", "menu_tip_seen", "bind_keys"};
     static const char *const prime[] = {
-        "fov", "weapon_fov", "skippable_cutscenes", "gyro", "crosshair", "completion_hidden",
+        "fov", "weapon_fov", "skippable_cutscenes", "crosshair", "completion_hidden",
         "mouse_aim", "mouse_sens", "mouse_invert", "mouse_flick_jump", "keyboard_only",
         "key_turn_ease", "flick_stick", "legacy_sticks", "swap_map_sticks", "invert_map_x", "invert_map_y",
         "hint_seconds", "hint_on_l3", "infinite_energy", "infinite_missiles", "infinite_power_bombs", "unlock_hard",

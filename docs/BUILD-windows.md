@@ -35,6 +35,11 @@ From a shell with `C:\msys64\ucrt64\bin` on PATH, in the repo root:
 The first start builds the game's 4500 to 6000 graphics pipelines (about half a minute); later ones take them from
 `cache/`. Saves are in `user/save/<game>`, logs in `user/logs`.
 
+## The Star Pointer
+The games' pointer is the controller's gyro. With a stick too, and without any gyro: hold R and the left stick moves it
+(Mario stands still meanwhile); tap R and it's back in the middle. `user/novarecomp.ini`: `stick_pointer = 0` turns that
+off, `stick_pointer_speed` (25 to 400 percent) sets its speed. `LARECOMP_LOG_POINTER=1` logs where it is.
+
 ## How it's put together
 - `tools/gen.py` turns the AArch64 code of `main` (the game) and `sdk` (Nintendo's SDK) into C. The other modules
   aren't used: the movie library is FFmpeg (`runtime/hle/movie.c`), the Vulkan driver the PC's.

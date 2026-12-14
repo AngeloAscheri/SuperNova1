@@ -176,6 +176,8 @@ typedef struct {
     float wiimote_area;  // how much of the IR camera's view is the screen (0.2..1; smaller: less movement)
     float wiimote_smooth;  // pointer smoothing, 0 (none) .. 0.9
     bool gyro;           // the controller's gyro / accelerometer reach the game's motion controls (runtime/hle/motion.c)
+    bool stick_pointer;  // R held: the left stick moves the Star Pointer (runtime/hle/pointer.c)
+    float stick_pointer_speed;  // percent: 100 takes it across the picture in 3/4 s at full tilt (25 to 400)
     bool mouse_aim;      // the mouse turns and tilts the view itself (runtime/hle/game.c), captured while playing
     float mouse_sens;    // mouse aim: 1 = 0.044 degrees per mouse count (MOUSE_SENS_MIN..MAX)
     bool mouse_invert;   // mouse aim: moving the mouse forward looks down
