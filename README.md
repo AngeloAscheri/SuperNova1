@@ -27,8 +27,14 @@ graphics run on your graphics card's Vulkan driver.
 - As sharp as your display, 4K and up, always: the games' own resolution drops when the Switch is busy are gone
 - The **Star Pointer** your way: on the left stick (hold R, Mario stands still), with the mouse, or with a controller's gyro
   as on the Switch
-- A menu in the game (F1, or Back + Start on a controller) for the frame rate, resolution, controls and sound; the game
-  stands still behind it
+- **No gyro needed anywhere**: rays, star balls and gliders can be steered with the left stick too
+- Cutscenes and movies can be **skipped**, and the game **fast-forwarded**
+- Any button and key can be changed; the controller you pick up is the one that plays
+- A menu in the game (F1, or Back + Start on a controller) for the frame rate, resolution, controls, sound and cheats; the
+  game stands still behind it
+- Your save from an emulator or a Switch backup, brought over on the start screen
+- Mods: folders with replacement game files, switched on and off on the start screen
+- A Wii Remote and Nunchuk, with a sensor bar, plays as on the Wii
 - Portable: saves, settings and logs are in the `user` folder next to the program
 
 ## Requirements
@@ -59,11 +65,30 @@ Hold **R** and move the **left stick**: the pointer moves and Mario stands still
 pointer staying where it was. A short press of **R** puts it back in the middle, as on the Switch. **ZR** shoots Star Bits.
 The F1 menu's Controls page has its speed, and turns it off.
 
+Where the game is steered by tilting the controller - rays, star balls, Galaxy 2's gliders - the left stick steers instead
+when the controller has no gyro. The Controls page can have it so always, or never.
+
+## Skipping and fast-forward
+
+- **Start** (or Esc) in a cutscene skips it. In a movie **A** does too.
+- Hold **Back and the right trigger**, or **F4**, to run the game faster: 2, 3 or 4 times, as set on the menu's Game page.
+
+## Saves and mods
+
+On the start screen, **Settings > Files**:
+
+- **Saves**: those that Ryujinx, yuzu and its successors have for the games are listed; OK twice on one brings it over. Or
+  choose the folder of a backup. The save you had is kept, and can be put back from the same list. NovaRecomp's own saves
+  are in `user/save/smg1` and `user/save/smg2`.
+- **Mods**: put a mod's folder, with its `romfs` folder in it, into `mods/smg1` (Super Mario Galaxy) or `mods/smg2` (Super
+  Mario Galaxy 2). Where two mods change the same file, the upper one in the list is used. Code patches (`exefs`) don't
+  work: the games' code is compiled ahead of time.
+
 ## Keyboard and mouse
 
 The mouse is the Star Pointer: its left button grabs and confirms, its right one shoots Star Bits. **WASD** moves, **Space**
 jumps, **Left Shift** spins, **Left Ctrl** crouches, the arrow keys turn the camera, **Q** puts it behind Mario, **Esc**
-pauses, **F1** is NovaRecomp's own menu.
+pauses, **F1** is NovaRecomp's own menu. The menu's Buttons page changes them.
 
 ## Building from source
 
@@ -114,7 +139,7 @@ in release builds. You must provide your own legally obtained copy of the games.
 NovaRecomp's code is open source under the [MIT License](LICENSE). The license covers NovaRecomp's code only - it grants
 nothing for Nintendo's games, which you must supply yourself.
 
-Third-party components keep their own licenses: Dear ImGui (MIT), zstd's decompressor (BSD), the Baloo 2 font (SIL OFL 1.1),
+Third-party components keep their own licenses: Dear ImGui (MIT), the Baloo 2 font (SIL OFL 1.1),
 SDL 3 (zlib), FFmpeg (LGPL 2.1+, linked dynamically), shaderc (Apache 2.0), the Zig compiler (MIT; its LLVM / Clang / LLD:
 Apache 2.0 with LLVM exceptions) and the game code generator helper's libraries listed below (Unicorn is under the GPL: the
 helper is a separate program the setup runs, and its sources are this repository plus Unicorn's published sources).
@@ -134,7 +159,6 @@ helper is a separate program the setup runs, and its sources are this repository
 | Unicorn (game code generator) | 2.1.4 | GPL 2.0 (Python bindings: BSD) | https://pypi.org/project/unicorn/2.1.4/ |
 | python-lz4 (game code generator; includes LZ4) | 4.4.5 | BSD 3-clause; LZ4: BSD 2-clause | https://pypi.org/project/lz4/4.4.5/ |
 | Baloo 2 font (SemiBold) | 1.640 | SIL OFL 1.1 | https://github.com/EkType/Baloo2 |
-| zstd (its decompressor, built in) | 1.5.7 | BSD 3-clause | https://github.com/facebook/zstd/releases/tag/v1.5.7 |
 
 The build scripts that fetch and build these (with checksums) are in this repository. The Windows build takes SDL 3, shaderc,
 libiconv and the compiler runtime from MSYS2's UCRT64 packages (https://packages.msys2.org, which links each package's

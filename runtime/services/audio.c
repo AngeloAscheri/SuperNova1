@@ -1160,7 +1160,8 @@ int audio_output_channels(int *device_ch) {
 static void apply_gain(SDL_AudioStream *st) {
     static double env = -1;
     if (env < 0) env = getenv("LARECOMP_AUDIO_GAIN") ? atof(getenv("LARECOMP_AUDIO_GAIN")) : 1.0;
-    float g = (float)(env * g_settings.volume);
+    extern bool skip_running(void);  // (runtime/hle/skip.c: a cutscene runs to its end out of sight)
+    float g = skip_running() ? 0 : (float)(env * g_settings.volume);
     if (st && SDL_GetAudioStreamGain(st) != g) SDL_SetAudioStreamGain(st, g);
 }
 

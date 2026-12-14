@@ -13,6 +13,7 @@
 #include "../settings.h"
 #include "../vk/renderer.h"
 #include "pointer.h"
+#include "skip.h"
 #include "wiimote.h"
 
 // runtime/hle/motion.c
@@ -57,6 +58,7 @@ static void read_keys(void) {
 }
 void input_reset(void) {  // (the window lost the keyboard: what was held)
     memset(keys_down, 0, sizeof keys_down);
+    speed_hold(false);
     read_keys();
 }
 
@@ -141,6 +143,12 @@ static void read_pad(void) {
         s[0] = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), s[1] = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
         s[2] = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX), s[3] = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY);
     }
+    // fast-forward: Back and the right trigger, held (neither is the game's then)
+    static bool fast;
+    fast = (host >> SDL_GAMEPAD_BUTTON_BACK & 1) && (host >> PADB_RTRIGGER & 1);
+    static bool was_fast;
+    if (fast != was_fast) speed_hold(was_fast = fast);
+    if (fast) host &= ~(1u << SDL_GAMEPAD_BUTTON_BACK | 1u << PADB_RTRIGGER);
     uint32_t as = host & ~15u;  // (the face buttons as a Switch controller's: bindings.c)
     for (int f = 0; f < 4; f++) if (host >> f & 1) as |= 1u << bind_face(0, f);
     uint64_t b = 0;
@@ -297,6 +305,7 @@ void input_handle_event(const SDL_Event *e) {
     case SDL_EVENT_WINDOW_FOCUS_LOST: input_reset(); break;
     case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
         if (e->key.scancode < SDL_SCANCODE_COUNT) keys_down[e->key.scancode] = e->type == SDL_EVENT_KEY_DOWN;
+        if (e->key.scancode == SDL_SCANCODE_F4) speed_hold(e->type == SDL_EVENT_KEY_DOWN);
         if (e->type == SDL_EVENT_KEY_DOWN && (e->key.scancode < SDL_SCANCODE_F1 || e->key.scancode > SDL_SCANCODE_F12)) keys_last = 1;
         read_keys();
         break;
@@ -573,6 +582,8 @@ static void fill_state(Cpu *c) {
         b &= ~BIT(BIND_R);
         if (pulse > 0) pulse--, b |= BIT(BIND_R);
     }
+    if (!menu) b = skip_input(b);
+    if (skip_running()) memset(s, 0, sizeof s);
     motion_tilt_stick((float)s[0] / 32767, (float)s[1] / 32767);  // (where the game is steered by tilting)
     for (int i = 0; i < 2; i++) {  // the sticks' directions are buttons as well (bits 16-23: left, up, right, down)
         if (s[i * 2] < -16000) b |= BIT(16 + i * 4);

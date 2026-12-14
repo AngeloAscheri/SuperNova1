@@ -7,6 +7,7 @@
 #include "../settings.h"
 #include "game.h"
 #include "pointer.h"
+#include "skip.h"
 
 static const GameInfo k_games[] = {
     {"smg1", "Super Mario Galaxy", 0x010099C022B96000ull, "0b4724e22d51a00b"},
@@ -88,6 +89,7 @@ void game_note_place(void) {  // (each presented frame: the log says where the p
     char scene[33], stage[33], now[80];
     int n;
     warp();
+    skip_frame();
     if (!game_where(scene, stage, &n)) return;
     snprintf(now, sizeof now, "%s%s%s", scene, stage[0] ? ", " : "", stage);
     if (n > 0 && n < 20) snprintf(now + strlen(now), sizeof now - strlen(now), ", star %d", n);

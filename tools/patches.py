@@ -13,9 +13,9 @@ VARIANTS = {}
 
 def own(gen, a):
     """The instruction's own code, as gen.py would emit it"""
-    from lifter import emit_asm_batch
-    li = gen.lift(a)
-    return emit_asm_batch([li.asm]) if li.kind == 'asm' else li.code
+    code = ' '.join(x.strip() for x in gen.render_single(gen.lift(a), a, *gen.here))
+    assert code, f'{a:#x}: nothing left of the instruction'
+    return code
 
 
 def load(reg, was, fn):
@@ -116,9 +116,56 @@ TILT = {
     'smg2': {0x315e48: after('rt_ball_tilt', 20, 19)},
 }
 
+def skip_movie(gen, a):
+    """After MR::isActiveMoviePlayer(): on to the part that ends the movie, when asked to"""
+    to = a - 0x3114c0 + 0x311564
+    return f'{{ extern uint32_t rt_skip_movie(void); if ((c->x[0] & 1) && rt_skip_movie()) goto L_{to:x}; }} ' + own(gen, a)
+
+
+# ---- Skipping cutscenes (runtime/hle/skip.c)
+SKIP = {
+    'smg1': {
+        0xfcdc8: after('rt_demo_director', 19),     # DemoDirector's constructor, at its end
+        0x1e2f4: unless('rt_no_3d'),                # GameScene::draw: draw3D
+        0x3114c0: skip_movie,                       # MoviePlayingSequence::trySkip
+    },
+    'smg2': {0x1959e0: after('rt_demo_director', 19), 0x184458: unless('rt_no_3d')},
+}
+
+def no_loss(cheat):
+    """`sub w8, w8, #1`: not while the cheat is on"""
+    def patch(gen, a):
+        assert gen.word(a) == 0x51000508, f'{a:#x}: {gen.word(a):#x}'
+        return own(gen, a) + f' {{ extern uint32_t rt_cheat(uint32_t); if (rt_cheat({cheat})) c->x[8] = (uint32_t)(c->x[8] + 1); }}'
+    return patch
+
+
+def no_less(cheat):
+    """`add w8, w8, w1`, a count's change: nothing is taken from it while the cheat is on"""
+    def patch(gen, a):
+        assert gen.word(a) & 0xFFFFFFE0 == 0x0B010100, f'{a:#x}: {gen.word(a):#x}'
+        return f'{{ extern uint32_t rt_cheat(uint32_t); if ((int32_t)c->x[1] < 0 && rt_cheat({cheat})) c->x[1] = 0; }} ' + own(gen, a)
+    return patch
+
+
+# ---- Cheats (runtime/hle/cheats.c): MarioActor's health wherever it loses one, the lives, the Star Bits
+HEALTH, LIVES, STAR_BITS = 0, 1, 2
+CHEATS = {
+    'smg1': {
+        **{a: no_loss(HEALTH) for a in (0x6b120, 0x25cfd0, 0x337634, 0x337694, 0x3376e4, 0x337734, 0x337784, 0x3377d4, 0x3378a8)},
+        0x2356ac: no_less(LIVES),        # GameDataPlayerStatus::addPlayerLeft
+        0x2355bc: no_less(STAR_BITS),
+    },
+    'smg2': {
+        0x1ee07c: no_loss(HEALTH), 0x1fb520: no_loss(HEALTH),
+        0xac864: no_less(LIVES),
+        0xa49dc: no_less(STAR_BITS), 0xa4a2c: no_less(STAR_BITS),
+    },
+}
+
 GAMES = {  # main's build id (its first digits) -> its tables
-    '0b4724e22d51a00b': [PICTURE['smg1'], RESOLUTION['smg1'], WARP['smg1'], TILT['smg1']],
-    'c3225b609ad4f3ba': [PICTURE['smg2'], RESOLUTION['smg2'], TILT['smg2']],
+    '0b4724e22d51a00b': [PICTURE['smg1'], RESOLUTION['smg1'], WARP['smg1'], TILT['smg1'], SKIP['smg1'], CHEATS['smg1']],
+    'c3225b609ad4f3ba': [PICTURE['smg2'], RESOLUTION['smg2'], TILT['smg2'], SKIP['smg2'], CHEATS['smg2']],
 }
 
 
