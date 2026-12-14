@@ -275,11 +275,12 @@ void input_menu_press_a(void) {  // (the game's thread)
 }
 
 // The mouse as the Star Pointer (runtime/hle/pointer.c): where it is in the window, 0..1, while it's what is played with
+static _Atomic int64_t mouse_left_to;
 static _Atomic bool mouse_left;  // its left button: A then, when it isn't bound to anything
 bool input_mouse_points(float *x, float *y) {
     uint32_t bx = menu_px_bits, by = menu_py_bits;
     memcpy(x, &bx, 4), memcpy(y, &by, 4);
-    return mouse_points = menu_moves > 2 && !pad_in_use && !mouse_captured;
+    return mouse_points = menu_moves > 0 && !pad_in_use && !mouse_captured;
 }
 
 static void pointer_used(float dx, float dy, bool click) {
@@ -655,6 +656,7 @@ void input_handle_event(const SDL_Event *e) {
         if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN) glyphs_note_device(GLYPH_DEV_KEYS), back_pending = false;
         if (e->button.button == SDL_BUTTON_LEFT) {
             mouse_left = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            if (mouse_left) mouse_left_to = sampling + 5;  // (a quick click is let go before the game looks)
             menu_pointer_at(e->button.windowID, e->button.x, e->button.y);
         }
         if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.button == SDL_BUTTON_LEFT && !mouse_captured &&
@@ -1050,7 +1052,7 @@ static void fill_state(Cpu *c) {
     glyphs_frame();  // (the button icons: what they should show now)
     uint64_t b = menu ? script_buttons : key_buttons | pad_buttons | wm_b | script_buttons;
     if (!menu && sampling >= menu_a_from && sampling < menu_a_to) b |= 1ull << BTN_A;  // (a click on a menu item)
-    if (!menu && mouse_left && mouse_points) {
+    if (!menu && (mouse_left || sampling < mouse_left_to) && mouse_points) {
         bool bound = false;
         for (int i = 0; i < BIND_PLAY_KEY_COUNT; i++) bound |= g_bind_key[i] == BIND_MOUSE_LEFT;
         if (!bound) b |= 1ull << BTN_A;

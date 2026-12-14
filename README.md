@@ -25,8 +25,8 @@ graphics run on your graphics card's Vulkan driver.
 - The picture as wide as your window, up to **32:9**: you see more of the galaxy to the sides, and the HUD keeps its
   proportions at the edges
 - As sharp as your display, 4K and up, always: the games' own resolution drops when the Switch is busy are gone
-- The **Star Pointer on the left stick**: hold R and move it while Mario stands still. Controllers with a gyro point with
-  it as on the Switch
+- The **Star Pointer** your way: on the left stick (hold R, Mario stands still), with the mouse, or with a controller's gyro
+  as on the Switch
 - A menu in the game (F1, or Back + Start on a controller) for the frame rate, resolution, controls and sound; the game
   stands still behind it
 - Portable: saves, settings and logs are in the `user` folder next to the program
@@ -58,6 +58,12 @@ When a newer version is out, the start screen offers it and installs it in place
 Hold **R** and move the **left stick**: the pointer moves and Mario stands still. Let go of R and Mario walks again, the
 pointer staying where it was. A short press of **R** puts it back in the middle, as on the Switch. **ZR** shoots Star Bits.
 The F1 menu's Controls page has its speed, and turns it off.
+
+## Keyboard and mouse
+
+The mouse is the Star Pointer: its left button grabs and confirms, its right one shoots Star Bits. **WASD** moves, **Space**
+jumps, **Left Shift** spins, **Left Ctrl** crouches, the arrow keys turn the camera, **Q** puts it behind Mario, **Esc**
+pauses, **F1** is NovaRecomp's own menu.
 
 ## Building from source
 
