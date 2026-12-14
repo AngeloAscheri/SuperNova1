@@ -96,8 +96,7 @@ static void deadline(struct timespec *ts, int64_t timeout_ns) {
 
 // Sleep on the current thread's condition. Returns false on timeout. Caller holds g_klock.
 static pthread_cond_t g_nothread_cond = PTHREAD_COND_INITIALIZER;
-// Time this thread spent blocked in the kernel (waits, sleeps): idle, not work. Frame pacing (exec.c vk_pace_frame)
-// takes the presenting thread's: a frame's busy time is its period minus this.
+// Time this thread spent blocked in the kernel (waits, sleeps): idle, not work (the log's [perf] lines).
 __thread uint64_t g_blocked_ns;
 
 static bool kwait(int64_t timeout_ns, const struct timespec *ts) {
@@ -118,7 +117,7 @@ static uint64_t heap_size;
 static uint64_t tls_next = TLS_BASE;
 // The main.npdm's system resource size (META +0x14): kernel memory of the process's own for its page tables. Not
 // zero turns on the SDK's virtual address memory (nn::os VammManager: address regions in the alias region, their
-// pages mapped as used with MapPhysicalMemory) - TTYD's StandardAllocator aborts without it. Set by runtime/main.c.
+// pages mapped as used with MapPhysicalMemory). Set by runtime/main.c.
 uint64_t g_system_resource_size;
 
 // Physical memory mapped into the alias region (MapPhysicalMemory / UnmapPhysicalMemory: the SDK's virtual address
@@ -265,26 +264,7 @@ static void query_memory(uint64_t addr, uint64_t out) {
 // ------------------------------------------------------------------ threads
 static uint64_t next_thread_id = 0x50;
 
-// ------------------------------------------------------------------ in-place reboot
-// Recompiled guest code can't be killed from outside, so a reboot (runtime/main.c) sets g_rt_unwind, wakes every
-// waiting thread, and each guest thread longjmps back to thread_main at its next safe point: rt_svc (entry and
-// exit), an HLE call (runtime/dispatch.c), or a kernel wait (which returns early while g_rt_unwind is set). The
-// frames dropped are recompiled code (its state lives in guest memory, which is wiped next) and HLE functions;
-// none of those hold a host lock across a call into the guest, so nothing stays locked. svcExitThread ends a
-// thread the same way.
-volatile int g_rt_unwind;
 static KThread *g_threads;  // every thread of this boot (g_klock)
-
-void rt_unwind_point(void) {
-    if (__builtin_expect(g_rt_unwind, 0) && t_cur) {
-        extern void fiber_before_unwind(void);  // (hle/fiber.c: from a game fiber, back to the thread's own stack)
-        fiber_before_unwind();
-        longjmp(t_cur->unwind, 1);
-    }
-}
-
-// (hle/fiber.c) A host thread running a game fiber in the game thread's place: as that thread to the kernel
-void kernel_adopt_thread(KThread *t) { t_cur = t; }
 
 void rt_crash_test(void);  // (dispatch.c)
 static void *thread_main(void *arg) {
@@ -450,23 +430,16 @@ static void waitlist_remove(KThread *t) {
         if (*p == t) { *p = t->wnext; return; }
 }
 
-// Block until wait_kind is cleared by a waker, timeout, or a reboot. Caller holds g_klock.
+// Block until wait_kind is cleared by a waker, or timeout. Caller holds g_klock.
 // CancelSynchronization doesn't end these waits (mutex, condition variable, address arbiter), as on Horizon: its flag
-// is for the thread's next WaitSynchronization only. Ending them used the flag up there - in Metroid Prime Remastered
-// a thread whose 40 ms WaitSynchronization another thread cancels to wake it early had cancels taken by its mutex
-// waits (10 in 160 s of play), so the wake meant for it could be late (tools/test_condvar.c, adapted from LAS
-// Recomp's 1144aea).
+// is for the thread's next WaitSynchronization only. Ending them used the flag up there:
+// a thread another one cancels to wake it early could be woken late.
 static uint32_t block_current(int64_t timeout_ns) {
     KThread *t = t_cur;
     struct timespec ts;
     if (timeout_ns >= 0) deadline(&ts, timeout_ns);
     waitlist_add(t);
     while (t->wait_kind != WAIT_NONE) {
-        if (g_rt_unwind) {  // reboot: give up the wait (the thread unwinds when its svc returns)
-            t->wait_kind = WAIT_NONE;
-            t->wait_result = R_CANCELED;
-            break;
-        }
         if (!kwait(timeout_ns, &ts)) {
             if (t->wait_kind == WAIT_NONE) break;  // (woken just as the time ran out: the waker's result stands)
             t->wait_kind = WAIT_NONE;
@@ -517,7 +490,7 @@ static uint32_t svc_wait_process_wide_key(uint64_t mutex, uint64_t key, uint32_t
     // Timed out: returns without the mutex, as Horizon does - the SDK takes it again itself (nn::os TimedWait calls
     // the critical section's Enter on 0xEA01, as libnx's condvarWaitTimeout locks it). Taking it here as well left
     // the thread holding it when Enter ran: Enter found its own handle in the lock word and ArbitrateLock waited on
-    // itself forever (LAS Recomp 8a8f74f, a controller thread's timer wait there).
+    // itself forever.
     uint32_t r = block_current(timeout);
     pthread_mutex_unlock(&g_klock);
     return r;
@@ -593,8 +566,7 @@ static int arbiter_wake(uint64_t addr, int32_t count) {  // (the most urgent wai
 }
 
 // The word at addr from `expected` to `desired` if it still holds `expected`, in one compare-and-swap: user space
-// may change it any time. (A read, then a store of the new value, lost such changes: Metroid Prime Remastered
-// signals with "modify by waiting count if equal" thousands of times a minute.)
+// may change it any time. (A read, then a store of the new value, would lose such changes.)
 static bool arbiter_update(uint64_t addr, int32_t expected, int32_t desired) {
     uint32_t e = (uint32_t)expected;
     return __atomic_compare_exchange_n(u32p(addr), &e, (uint32_t)desired, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
@@ -652,7 +624,6 @@ static uint32_t svc_wait_synchronization(uint64_t handles_ptr, int32_t count, in
         }
         if (timeout == 0) { r = R_TIMEOUT; goto out; }  // (before the cancel: a poll leaves it for the next real wait)
         if (t->cancel) { t->cancel = false; r = R_CANCELED; goto out; }
-        if (g_rt_unwind) { r = R_CANCELED; goto out; }
         t->in_sync_wait = true;
         t->snext = g_syncwaiters;
         g_syncwaiters = t;
@@ -683,9 +654,7 @@ static int prof_svc = -1;
 
 static void svc_entry(Cpu *c, uint32_t imm, uint64_t pc);
 void rt_svc(Cpu *c, uint32_t imm, uint64_t pc) {
-    rt_unwind_point();
     svc_entry(c, imm, pc);
-    rt_unwind_point();
 }
 
 static void svc_entry(Cpu *c, uint32_t imm, uint64_t pc) {
@@ -788,14 +757,12 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         break;
     }
     case 0x0A: longjmp(t_cur->unwind, 1);  // ExitThread: back to thread_main, which signals the thread object
-    case 0x0B: {  // SleepThread (in slices of at most 50 ms: a reboot doesn't wait out a long sleep)
-        int64_t ns = (int64_t)x[0];
+    case 0x0B: {  // SleepThread
+        const int64_t ns = (int64_t)x[0];
         if (ns <= 0) { sched_yield(); break; }
-        for (uint64_t end = plat_now_ns() + (uint64_t)ns, now; !g_rt_unwind && (now = plat_now_ns()) < end;) {
-            uint64_t d = end - now < 50000000 ? end - now : 50000000;
-            plat_sleep_guest(d);
-            g_blocked_ns += plat_now_ns() - now;
-        }
+        const uint64_t t0 = plat_now_ns();
+        plat_sleep_guest((uint64_t)ns);
+        g_blocked_ns += plat_now_ns() - t0;
         break;
     }
     case 0x0C: {  // GetThreadPriority(_, handle)
@@ -982,67 +949,6 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
     }
 }
 
-// Reboot, step 1: stop every guest thread (see rt_unwind_point) and join it. `idle` keeps the window responsive.
-void kernel_stop_threads(void (*idle)(void)) {
-    g_rt_unwind = 1;
-    uint64_t t0 = plat_now_ns(), logged = t0;
-    for (;;) {
-        int live = 0;
-        pthread_mutex_lock(&g_klock);
-        for (KThread *t = g_threads; t; t = t->anext)
-            if (t->started && !t->finished) { live++; wake(t); }
-        pthread_cond_broadcast(&g_nothread_cond);
-        pthread_mutex_unlock(&g_klock);
-        if (!live) break;
-        uint64_t now = plat_now_ns();
-        if (now - logged > 3000000000ull) {  // (a thread that never reaches a safe point: who and where)
-            logged = now;
-            LOG("[reboot] still waiting for %d guest threads after %llums:\n", live, (unsigned long long)((now - t0) / 1000000));
-            for (KThread *t = g_threads; t; t = t->anext)
-                if (t->started && !t->finished)
-                    LOG("[reboot]   thread %llu (entry %llx) pc %llx lr %llx wait %d sync %d\n", (unsigned long long)t->id,
-                        (unsigned long long)t->entry, (unsigned long long)t->cpu.pc, (unsigned long long)t->cpu.x[30],
-                        t->wait_kind, t->in_sync_wait);
-        }
-        if (idle) idle();
-        usleep(2000);
-    }
-    int n = 0;
-    for (KThread *t = g_threads; t; t = t->anext)
-        if (t->started) {
-#ifdef _WIN32
-            if (!guest_thread_join(t->host)) FATAL("Could not join a game thread.\n");
-#else
-            pthread_join(t->host, NULL);
-#endif
-            n++;
-        }
-    LOG("[reboot] %d guest threads stopped in %llums\n", n, (unsigned long long)((plat_now_ns() - t0) / 1000000));
-}
-
-// Reboot, step 2 (threads stopped): a fresh kernel. Kernel objects are leaked rather than freed: host statics
-// can still point at some (vi.c's vsync event, signaled by its host timer thread).
-void kernel_reset(void) {
-    pthread_mutex_lock(&g_klock);
-    for (KThread *t = g_threads, *next; t; t = next) {
-        next = t->anext;
-        pthread_cond_destroy(&t->cond);
-        free(t);
-    }
-    g_threads = NULL;
-    g_waitlist = NULL;
-    g_syncwaiters = NULL;
-    memset(handles, 0, sizeof handles);
-    nregions = 0;
-    heap_size = 0;
-    if (phys_bits) memset(phys_bits, 0, PHYS_PAGES / 8);  // (guest memory is wiped too: runtime/main.c)
-    phys_pages = phys_top = 0;
-    tls_next = TLS_BASE;
-    next_thread_id = 0x50;
-    g_rt_unwind = 0;
-    pthread_mutex_unlock(&g_klock);
-}
-
 // (debug) LARECOMP_HANG_DUMP=<seconds>: every so often, each guest thread's wait state, registers and guest call
 // stack (the frame pointer chain; the recompiled code keeps guest registers in memory, so they can be read from
 // here) - where a boot that stops making progress is stuck
@@ -1098,13 +1004,11 @@ static void dump_threads_(bool running_only) {
 }
 static void dump_threads(void) { dump_threads_(false); }
 
-// Short stalls (on by default; LARECOMP_SHORT_STALL_MS=<ms>, 0 = off; 300): a frame that takes that long - the game
-// stopping for half a second, its sound running dry, each time Samus was frozen (a player's report, 2026-11-13) -
-// logs the guest threads that are running then (not waiting): what the game was doing. 16 times a session at most.
+// Short stalls (on by default; LARECOMP_SHORT_STALL_MS=<ms>, 0 = off; 300): a frame that takes that long - the
+// game standing still - logs the guest threads that are running then (not waiting): what the game was doing. 16 times a session at most.
 static void *short_stall_watch(void *arg) {
     uint64_t lim = (uint64_t)(*(double *)arg * 1e6);
     extern uint64_t renderer_present_count(void);
-    extern bool g_debug_frame;
     extern _Atomic uint64_t g_audio_ticks;  // (runtime/services/audio.c: its renderer thread's frames)
     uint64_t last = renderer_present_count(), since = plat_now_ns(), audio0 = 0;
     bool dumped = false;
@@ -1112,7 +1016,7 @@ static void *short_stall_watch(void *arg) {
     while (left > 0) {
         plat_sleep_until_ns(plat_now_ns() + 25000000ull);
         uint64_t n = renderer_present_count(), now = plat_now_ns();
-        if (n != last || g_debug_frame) {
+        if (n != last) {
             if (dumped)  // (5 ms frames: a sound that kept playing made about one per 5 ms)
                 LOG("[stall] frame %llu came after %.0f ms; the sound made %llu frames meanwhile\n", (unsigned long long)n,
                     (now - since) / 1e6, (unsigned long long)(g_audio_ticks - audio0));
@@ -1120,8 +1024,7 @@ static void *short_stall_watch(void *arg) {
             audio0 = g_audio_ticks;
             continue;
         }
-        extern bool game_played_recently(uint64_t frames);  // (runtime/hle/game.c)
-        if (!dumped && now - since > lim && game_played_recently(240)) {
+        if (!dumped && now - since > lim) {
             bool klock_free = pthread_mutex_trylock(&g_klock) == 0;
             if (klock_free) pthread_mutex_unlock(&g_klock);
             LOG("[stall] no frame for %.0f ms (frame %llu; kernel lock %s; sound frames since: %llu): the running "
@@ -1146,8 +1049,7 @@ static void *stall_watch(void *arg) {
     for (;;) {
         plat_sleep_until_ns(plat_now_ns() + 1000000000ull);
         uint64_t n = renderer_present_count(), now = plat_now_ns();
-        extern bool g_debug_frame;  // (a debug frame, saving its passes, takes longer)
-        if (n != last || g_debug_frame) { last = n; since = now; dumped = false; continue; }
+        if (n != last) { last = n; since = now; dumped = false; continue; }
         if (!dumped && last > 0 && now - since > (uint64_t)(secs * 1e9)) {
             LOG("[hang] no frame presented for %.0f s (frame %llu): guest threads\n", secs, (unsigned long long)last);
             dump_threads();

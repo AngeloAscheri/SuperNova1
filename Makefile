@@ -46,7 +46,6 @@ GENPY    := gen.py
 ifneq ($(GUEST_WINDOW),0x7000000000)
 WINDOWFLAG := -DGUEST_WINDOW=$(GUEST_WINDOW)ull
 # (gen.py's patches are keyed by their addresses in the computers' window: it moves them)
-GENPY    := gen_window.py
 endif
 
 # B: build dir. MACOS_MIN: oldest macOS to run on (default: this one). DEPS: prefix with SDL3 / FFmpeg / the Vulkan
@@ -75,13 +74,9 @@ RT_SRC   := $(wildcard runtime/*.c) $(wildcard runtime/hle/*.c) $(wildcard runti
             $(wildcard runtime/ui/*.c) runtime/platform/$(strip $(PLATSRC)).c \
             $(if $(filter windows,$(PLATFORM)),,runtime/platform/posix.c)  # (what macOS and Linux share)
 RT_HDRS  := $(wildcard runtime/*.h) $(wildcard runtime/platform/*.h) $(wildcard runtime/vk/*.h) \
-            $(wildcard runtime/ui/*.h) \
-            $(wildcard runtime/sync/*.h)
+            $(wildcard runtime/ui/*.h)
 UI_SRC   := $(wildcard runtime/ui/*.mm)
 UI_OBJ   := $(patsubst runtime/%.mm,$(B)/rt/%.o,$(UI_SRC))
-# save sync (runtime/save_sync.c): the shared recomp-saves engine, C++17, copied unchanged into runtime/sync
-SYNC_SRC := $(wildcard runtime/sync/*.cpp)
-SYNC_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(SYNC_SRC))
 IMGUI_OBJ := $(B)/imgui/imgui.o $(B)/imgui/imgui_draw.o $(B)/imgui/imgui_tables.o $(B)/imgui/imgui_widgets.o \
              $(B)/imgui/imgui_impl_sdl3.o
 
@@ -91,7 +86,7 @@ FFMPEG   := $(or $(DEPS),/opt/homebrew/opt/ffmpeg)
 EXE      := $(B)/novarecomp
 DEPINC   := -I$(SDL)/include -I$(FFMPEG)/include
 LDFLAGS  := $(addprefix -L,$(sort $(SDL)/lib $(FFMPEG)/lib)) $(addprefix -Wl$(comma)-rpath$(comma),$(sort $(SDL)/lib $(FFMPEG)/lib)) \
-            -lSDL3 -lavformat -lavcodec -lavutil -lswscale
+            -lSDL3 -lavformat -lavcodec -lavutil
 # the Vulkan renderer, as on Windows and Linux, on MoltenVK (Vulkan on Metal) through the Vulkan loader; shaderc
 # compiles our own shaders (runtime/vk)
 VULKAN   := $(or $(DEPS),/opt/homebrew)
@@ -122,7 +117,7 @@ OSFLAGS  := -Wno-format -Wno-nullability-completeness  # (%llx for uint64_t: uns
 # (--no-undefined: a missing symbol fails here, not as a dlopen error on the device. Vulkan: the API 33 stub, the
 # first with the 1.3 functions the renderer calls - the manifest requires Vulkan 1.3, which only Android 13+ reports)
 LDFLAGS  := -shared -fuse-ld=lld -Wl,-soname,libmain.so -Wl,--no-undefined -Lbuild/android/deps/lib -lSDL3 -lavformat -lavcodec -lavutil \
-            -lswscale -lshaderc_shared -llog -landroid -lm -ldl \
+            -lshaderc_shared -llog -landroid -lm -ldl \
             $(NDK)/toolchains/llvm/prebuilt/$(NDKHOST)/sysroot/usr/lib/aarch64-linux-android/33/libvulkan.so
 BACKEND_SRC := $(wildcard runtime/vk/*.c) $(wildcard runtime/vk/*.cpp)
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
@@ -141,7 +136,7 @@ GENFLAGS += $(GENARCH) -fPIC
 OSFLAGS  := -Wno-format  # (%llx for uint64_t, which is unsigned long here: the same size)
 SHADERC  ?= -lshaderc  # (Debian / Ubuntu's libshaderc.so; a shaderc built from source: -lshaderc_shared)
 # -rdynamic: crash backtraces name host functions (runtime/platform/linux.c)
-LDFLAGS  := -fuse-ld=lld -rdynamic $(if $(DEPS),-L$(DEPS)/lib) -lSDL3 -lavformat -lavcodec -lavutil -lswscale \
+LDFLAGS  := -fuse-ld=lld -rdynamic $(if $(DEPS),-L$(DEPS)/lib) -lSDL3 -lavformat -lavcodec -lavutil \
             -lvulkan $(SHADERC) -lpthread -ldl -lm
 BACKEND_SRC := $(wildcard runtime/vk/*.c) $(wildcard runtime/vk/*.cpp)
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
@@ -156,7 +151,7 @@ DEPINC   := $(if $(DEPS),-I$(DEPS)/include)
 OSFLAGS  := -D_FILE_OFFSET_BITS=64 -D_POSIX_THREAD_SAFE_FUNCTIONS -D_CRT_RAND_S -DWIN32_LEAN_AND_MEAN -DNOMINMAX
 GENARCH  ?= -march=x86-64-v3  # AVX2 + FMA for the lifted FP/SIMD code (simd.h); x86-64-v2 at setup without them
 GENFLAGS += -D_FILE_OFFSET_BITS=64 $(GENARCH)
-LDFLAGS  := -fuse-ld=lld -Wl,--stack,16777216 $(if $(DEPS),-L$(DEPS)/lib) -lSDL3 -lavformat -lavcodec -lavutil -lswscale \
+LDFLAGS  := -fuse-ld=lld -Wl,--stack,16777216 $(if $(DEPS),-L$(DEPS)/lib) -lSDL3 -lavformat -lavcodec -lavutil \
             -lwinmm -lole32 -lshell32 -lcomdlg32 -luuid -lshaderc_shared -lcfgmgr32 -lws2_32 -liphlpapi \
             -Wl$(comma)--subsystem$(comma)windows  # no console window, the dev build too (started from Steam it opened one
                                                    # beside the game); the log is the session's file, stderr where redirected
@@ -183,7 +178,6 @@ GAMELIB_SRCS := tools/gen.py tools/lifter.py tools/analyze.py tools/nso.py tools
                 runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h
 ifneq ($(WINDOWFLAG),)
 # (another guest window: libraries for different windows get different ids)
-GAMELIB_SRCS += tools/gen_window.py
 GENFLAGS += $(WINDOWFLAG)
 endif
 GAMELIB_ID := $(shell (cat $(GAMELIB_SRCS); echo '$(GENFLAGS)') | (shasum -a 256 2>/dev/null || sha256sum) | cut -c1-16)
@@ -222,10 +216,6 @@ $(B)/rt/%.o: runtime/%.c $(RT_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(RTFLAGS) -c $< -o $@
 
-# zstd's decompressor (third_party/zstd) for the .nup game packages (runtime/nup.c), in runtime/zstd_unity.c
-$(B)/rt/zstd_unity.o: $(wildcard third_party/zstd/*.h) $(wildcard third_party/zstd/*/*.h) $(wildcard third_party/zstd/*/*.c)
-$(B)/rt/zstd_unity.o: RTFLAGS += -DZSTD_DISABLE_ASM -DXXH_NAMESPACE=ZSTD_
-$(B)/rt/nup.o: third_party/zstd/zstd.h
 $(B)/rt/%.o: runtime/%.cpp $(RT_HDRS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(OSFLAGS) -c $< -o $@
@@ -233,7 +223,7 @@ $(B)/rt/%.o: runtime/%.cpp $(RT_HDRS)
 # linked to a temp file, then renamed over: a copy of the game still running keeps its (old) file - relinking in
 # place gets running copies killed by macOS (code signature of the changed pages). The temp file keeps the real name
 # (in a folder of its own): on Windows the import library records the name the game code library loads it by.
-$(EXE): $(RT_OBJ) $(BACKEND_OBJ) $(UI_OBJ) $(SYNC_OBJ) $(IMGUI_OBJ)
+$(EXE): $(RT_OBJ) $(BACKEND_OBJ) $(UI_OBJ) $(IMGUI_OBJ)
 	@mkdir -p $(dir $@)link
 	$(CXX) -o $(dir $@)link/$(notdir $@) $^ $(LDFLAGS)
 	mv -f $(dir $@)link/$(notdir $@) $@
@@ -270,7 +260,7 @@ gen:
 gen-objs: $(GEN_OBJ)
 
 # Runtime objects only (no generated code, no link): quick compile check
-runtime-objs: $(RT_OBJ) $(BACKEND_OBJ) $(UI_OBJ) $(SYNC_OBJ)
+runtime-objs: $(RT_OBJ) $(BACKEND_OBJ) $(UI_OBJ)
 
 $(B)/rt/platform/windows_rc.o: runtime/platform/windows.rc docs/icon/icon.ico runtime/platform/windows.manifest
 	@mkdir -p $(dir $@)

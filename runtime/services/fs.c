@@ -14,8 +14,6 @@
 #include "../ipc.h"
 #include "../romfs_build.h"
 #include "../mods.h"
-#include "../save_sync.h"
-#include "../../third_party/zstd/zstd.h"  // (builtin_file_changes)
 
 #define FS_PATH_NOT_FOUND MAKE_RESULT(2, 1)
 #define FS_PATH_EXISTS MAKE_RESULT(2, 2)
@@ -27,8 +25,7 @@ const char *g_save_dir = "user/save";  // (runtime/paths.c: the player's files i
 // ------------------------------------------------------------------ the base RomFS image
 // The game reads its data as one raw RomFS image. It's served from the player's romfs/ folder: the header and tables
 // laid out in memory (runtime/romfs_build.c), each file's bytes read from its own file, the gaps between files zeros -
-// no image file on disk, so the game data isn't kept twice (issues #11, #15: setup kept romfs/ and the romfs.bin built
-// from it, 6.8 GB each; as LAS Recomp has done since its Beta 5). A romfs.bin from an older version is used only when
+// no image file on disk, so the game data isn't kept twice. A romfs.bin from an older version is used only when
 // there's no folder.
 static RomfsLayout g_base;
 static bool g_base_open;
@@ -103,8 +100,7 @@ static void base_close(void) {
     g_base_open = false;
 }
 
-// A romfs folder short of the game's files: each one named in the log (issue #34: one 20 files short crashed as the
-// game started, in CPakFile::CheckLoaded, with nothing saying why)
+// A romfs folder short of the game's files: each one named in the log
 static void log_odd_file(void *ctx, const char *path, long long have, unsigned long long want) {
     int *n = ctx;
     if ((*n)++ >= 40) return;
@@ -170,27 +166,8 @@ typedef struct { uint64_t off, size; char *path; uint32_t meta; } RomFile;
 static RomFile *rom_files;
 static int rom_nfiles;
 static uint64_t rom_data_off;
-static uint8_t *builtin_blob[8];  // (builtin_file_changes: the files it serves)
-static int nbuiltin;
 
 // Reboot: the next seed builds its own index / overlay when the game opens the RomFS again.
-RT_ON_RESET(fs_reset) {
-    for (int i = 0; i < ov_n; i++) {
-        if (ov[i].fd >= 0) close(ov[i].fd);
-        free(ov[i].path);
-    }
-    for (int i = 0; i < npatches; i++) free(patches[i].data);  // (ov_meta and the extended table are among these)
-    for (int i = 0; i < rom_nfiles; i++) free(rom_files[i].path);
-    for (int i = 0; i < nbuiltin; i++) free(builtin_blob[i]);
-    nbuiltin = 0;
-    free(ov), free(rom_files);
-    ov = NULL, ov_n = ov_cap = 0;
-    ov_meta = NULL, ov_meta_off = ov_meta_size = ov_end = 0;
-    npatches = 0;
-    rom_files = NULL, rom_nfiles = 0, rom_data_off = 0;
-    base_close();
-    g_save_dir = "user/save";
-}
 
 static int rom_cmp(const void *a, const void *b) {
     const RomFile *x = a, *y = b;
@@ -226,10 +203,10 @@ static uint32_t romfs_hash(uint32_t parent, const char *name, uint32_t len) {
 
 static int path_cmp(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
 
-// Replacement game files: the emulator mods switched on (runtime/mods.c, Mods tab), the highest first. A mod's
+// Replacement game files: the mods switched on (runtime/mods.c), the highest first. A mod's
 // romfs/<path> is served in place of the game's file of that path (the file table patched, in a copy, to point past
 // the end of the image, where reads go to the mod's file), and its files the RomFS doesn't have are added to it, in
-// folders it has (LAS Recomp's randomizer seeds came this way). When two mods have a file, the higher one's is used.
+// folders it has. When two mods have a file, the higher one's is used.
 // Taken as the game opens its RomFS (rom_index): a change is used from the game's next start.
 #define OV_MODS MODS_MAX
 static char ov_root[OV_MODS][1100], ov_name[OV_MODS][256];
@@ -394,86 +371,11 @@ static void add_new_files(const uint64_t *h, const uint8_t *dmeta, uint64_t dsz,
     free(nf);
 }
 
-// A zstd frame holding n bytes as they are - raw blocks of at most 128 KB, nothing compressed: the game's
-// decompressor reads it as it reads its own files (each a zstd frame)
-static uint8_t *zstd_stored(const uint8_t *src, size_t n, size_t *out_n) {
-    size_t nblocks = n ? (n + 131071) / 131072 : 1;
-    uint8_t *f = malloc(9 + nblocks * 3 + n), *p = f;
-    if (!f) return NULL;
-    uint32_t magic = 0xFD2FB528u, cs = (uint32_t)n;
-    memcpy(p, &magic, 4), p += 4;
-    *p++ = 0xA0;  // (frame header: one segment, a 4-byte content size; no checksum, no dictionary)
-    memcpy(p, &cs, 4), p += 4;
-    size_t done = 0;
-    do {
-        size_t b = n - done < 131072 ? n - done : 131072;
-        uint32_t h = (uint32_t)(b << 3) | (done + b == n ? 1u : 0u);  // (a raw block; the last one marked)
-        p[0] = (uint8_t)h, p[1] = (uint8_t)(h >> 8), p[2] = (uint8_t)(h >> 16), p += 3;
-        memcpy(p, src + done, b), p += b, done += b;
-    } while (done < n);
-    *out_n = (size_t)(p - f);
-    return f;
-}
-
-// Built-in changes to the game's files (runtime/hle/game.c rt_file_changes: the 60 FPS mod's battle timings), from
-// the game's own file: decompressed, each word checked against what it was and changed, served (zstd_stored) in its
-// place past the end of the image as a mod's file is. A mod that replaces the file has it its way; a file that isn't
-// as expected (another version) is left alone.
-static void builtin_file_changes(const uint8_t *fmeta, uint64_t fsz, uint64_t foff) {
-    for (int i = 0; i < rom_nfiles && nbuiltin < 8; i++) {
-        const RtWordChange *ch;
-        int nch = rt_file_changes(rom_files[i].path, &ch);
-        if (!nch) continue;
-        if (ov_meta && memcmp(ov_meta + rom_files[i].meta + 8, fmeta + rom_files[i].meta + 8, 16)) {
-            LOG("[fs] %s: a mod replaces it - its own changes kept, not the built-in ones\n", rom_files[i].path);
-            continue;
-        }
-        uint64_t zn = rom_files[i].size;
-        uint8_t *z = malloc(zn ? zn : 1), *d = NULL;
-        unsigned long long n = 0;
-        bool ok = z && base_pread(z, zn, rom_files[i].off) == (ssize_t)zn;
-        if (ok) n = ZSTD_getFrameContentSize(z, zn);
-        ok = ok && n != ZSTD_CONTENTSIZE_UNKNOWN && n != ZSTD_CONTENTSIZE_ERROR && n && n < (64ull << 20) &&
-             (d = malloc((size_t)n)) && ZSTD_decompress(d, (size_t)n, z, zn) == n;
-        for (int k = 0; ok && k < nch; k++) {
-            uint32_t w;
-            if (ch[k].off + 4 > n) { ok = false; break; }
-            memcpy(&w, d + ch[k].off, 4);
-            if (w != ch[k].was) ok = false;
-        }
-        free(z);
-        if (!ok) {
-            LOG("[fs] %s: not as the built-in change expects it - left as it is\n", rom_files[i].path);
-            free(d);
-            continue;
-        }
-        for (int k = 0; k < nch; k++) memcpy(d + ch[k].off, &ch[k].now, 4);
-        size_t fn = 0;
-        uint8_t *f = zstd_stored(d, (size_t)n, &fn);
-        free(d);
-        if (!f) continue;
-        if (!ov_meta) {
-            ov_meta = malloc(fsz);
-            memcpy(ov_meta, fmeta, fsz);
-            ov_meta_off = foff;
-            ov_meta_size = fsz;
-            ov_end = (base_size() + 0xF) & ~0xFull;
-        }
-        uint64_t rel = ov_end - rom_data_off, size = fn;
-        memcpy(ov_meta + rom_files[i].meta + 8, &rel, 8);
-        memcpy(ov_meta + rom_files[i].meta + 0x10, &size, 8);
-        if (ov_n == ov_cap) { ov_cap = ov_cap ? ov_cap * 2 : 256; ov = realloc(ov, sizeof *ov * ov_cap); }
-        ov[ov_n++] = (Overlay){ov_end, size, NULL, -1, f};
-        builtin_blob[nbuiltin++] = f;
-        ov_end = (ov_end + size + 0xF) & ~0xFull;
-        LOG("[fs] %s: %d built-in changes (%llu bytes)\n", rom_files[i].path, nch, (unsigned long long)n);
-    }
-}
 
 static void rom_index(void) {
     uint64_t h[10];
     if (base_pread(h, sizeof h, 0) != (ssize_t)sizeof h) return;
-    mods_scan();  // (the mods folder as it is now, the Mods tab's order and switches)
+    mods_scan();  // (the folders as they are now)
     ov_nroots = mods_romfs_roots(ov_root, ov_name, OV_MODS);
     memset(ov_rep, 0, sizeof ov_rep), memset(ov_add, 0, sizeof ov_add), memset(ov_cov, 0, sizeof ov_cov);
     // header: size, dir hash (off,size), dir meta (off,size), file hash (off,size), file meta (off,size), data off
@@ -529,10 +431,10 @@ static void rom_index(void) {
         ov_end = (ov_end + size + 0xF) & ~0xFull;
     }
     if (ov_n) LOG("[fs] overlay: %d romfs files replaced\n", ov_n);
-    builtin_file_changes(fmeta, fsz, foff);
     if (ov_meta) { patches[npatches++] = (Patch){ov_meta_off, ov_meta_size, ov_meta}; }
     add_new_files(h, dmeta, dsz, fsz);
-    for (int k = 0; k < ov_nroots; k++) mods_note_romfs(ov_name[k], ov_rep[k], ov_add[k], ov_cov[k]);
+    for (int k = 0; k < ov_nroots; k++)
+        LOG("[mods] %s: %d game files replaced, %d added%s\n", ov_name[k], ov_rep[k], ov_add[k], ov_cov[k] ? " (some of its files are a higher mod's)" : "");
     qsort(rom_files, rom_nfiles, sizeof *rom_files, rom_cmp);
     free(dmeta);
     free(fmeta);
@@ -618,13 +520,6 @@ static void storage(Service *s, IpcReq *req, IpcResp *resp) {
         static uint64_t reads, bytes;
         reads++;
         bytes += size;
-        extern _Atomic uint64_t g_romfs_read_ms;  // (the last read's time: cutscene skipping waits for loads - hle/skip.c;
-        const char *rpath = romfs_file_at(off);   //  not the sounds streamed as they play)
-        if (!rpath || strncmp(rpath, "sound/", 6)) {
-            struct timespec t;
-            clock_gettime(CLOCK_MONOTONIC, &t);
-            g_romfs_read_ms = (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
-        }
         if ((reads & (reads - 1)) == 0) LOG("[fs] romfs reads: %llu (%llu KB)\n", reads, bytes >> 10);
         break;
     }
@@ -649,10 +544,10 @@ static Service *open_romfs_storage(void) {
 // crash or power loss mid-save leaves the last committed save, never a half-written one (the game writes the whole
 // save.bin, 140 KB, at every save). Reads see the working copy until then, as the Switch's do; the save folder's
 // listing never shows it. A copy left by a crash is dropped at the next mount: never committed, as on the Switch. The
-// SD card mount writes in place. As LAS Recomp's e56bb74 / 1c805c2 (the files closed when the game closes them -
-// Windows can't rename over a file that's still open).
+// SD card mount writes in place. The files are closed when the game closes them: Windows can't rename over
+// one that's still open.
 // A save that can't be staged or committed is logged ("[save] SAVE FAILED") and the game is told it worked: its SDK
-// aborts on a failed fs call (LAS Recomp 366d6a7), and the committed save stays as it was.
+// aborts on a failed fs call, and the committed save stays as it was.
 #define PENDING_MAX 16
 typedef struct {
     char root[1024];
@@ -669,11 +564,6 @@ typedef struct { DIR *d; char path[1024]; int mode; bool journaled; } HostDir;
 static pthread_mutex_t g_mount_lock = PTHREAD_MUTEX_INITIALIZER;
 #define LIVE_MOUNTS_MAX 16
 static HostFs *g_live_mounts[LIVE_MOUNTS_MAX];
-RT_ON_RESET(mounts_reset) {
-    pthread_mutex_lock(&g_mount_lock);
-    memset(g_live_mounts, 0, sizeof g_live_mounts);
-    pthread_mutex_unlock(&g_mount_lock);
-}
 
 static bool is_pending_name(const char *name) {
     size_t l = strlen(name);
@@ -736,10 +626,8 @@ static bool sync_file(const char *path) {
 }
 
 // The game's Commit: each working copy synced and renamed over its file (then the folder synced, where that's how a
-// rename reaches the disk). One that can't be is dropped, the committed file kept as it was. Save sync is told (it
-// uploads the save once its commits have stopped for a few seconds: runtime/save_sync.c - only a flag here).
+// rename reaches the disk). One that can't be is dropped, the committed file kept as it was.
 static void commit(HostFs *fs) {
-    if (fs->journaled) recomp_saves_write_begin();
     for (int i = 0; i < fs->npending; i++) {
         const char *path = fs->pending[i];
         char work[1200];
@@ -765,7 +653,6 @@ static void commit(HostFs *fs) {
         LOG("[save] committed %s (%lld bytes)\n", path, (long long)sb.st_size);
     }
     fs->npending = 0;
-    if (fs->journaled) recomp_saves_write_end();
 }
 
 // The game closed the file / directory / mount: the host one too (they used to stay open for the whole run)
@@ -1038,8 +925,7 @@ static Service *open_host_fs(const char *sub) {
 
 // ------------------------------------------------------------------ the game's files, apart from the game's reads
 // A game file's bytes by its romfs path ("map/..."), from the romfs folder - through handles of their own: the game
-// may be reading at the same time, and its base image is opened only when it starts (runtime/nvn/vulkan/exec.c: the
-// shipped shader list, on the start screen). An older version's romfs.bin isn't read here.
+// may be reading at the same time, and its base image is opened only when it starts. An older version's romfs.bin isn't read here.
 typedef struct GameFiles { char dir[1100]; } GameFiles;
 
 GameFiles *game_files_open(void) {

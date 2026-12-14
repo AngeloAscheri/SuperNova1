@@ -38,12 +38,10 @@ void plat_sleep_guest(uint64_t ns) {
 // The session log (runtime/log.c): user/logs/novarecomp_<date>_<time>.log in the data folder, the newest 10 kept,
 // whether NovaRecomp was started from a desktop, Steam or a terminal (which still gets every line). The folder is
 // chosen as runtime/paths.c does (rt_paths_init runs later): LARECOMP_DATA_ROOT, the program's own folder in dev mode
-// (the starting folder has extracted/; in an AppImage, that starting folder), else data_dir. (Until 2026-11-29: novarecomp.log there, written only without
-// a terminal, and novarecomp.previous.log the run before - both join the others at the first start.)
+// (the starting folder has extracted/; in an AppImage, that starting folder), else data_dir.
 const char *plat_log_path(void) { return log_path(); }
 // An AppImage's program is in its read-only mount, so there the starting folder with extracted/ is the data folder
-// itself (as runtime/paths.c takes it): the folder the Steam shortcut starts it in. Until 2026-12-05 its log went to
-// user/logs in the mount - nothing written, and no log on the user's Steam Deck.
+// itself (as runtime/paths.c takes it): the folder the Steam shortcut starts it in.
 
 void posix_log_to_file(const char *data_dir) {
     if (prime_headless) return;  // keep the setup progress pipe on every POSIX host

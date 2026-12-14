@@ -839,7 +839,6 @@ void vk_guest_represent(void) {
     Show p = game_picture(gsc.last, 10000000 + again++);
     draw_show(&p);
 }
-void backend_represent(void) { vk_guest_represent(); }
 
 // The console's display holds the game to 60 frames a second (its swapchain is FIFO): when this one is due
 static uint64_t pace_time(void) {
@@ -936,8 +935,6 @@ GUEST_VK("vkQueuePresentKHR", g_vkQueuePresentKHR) {
     fnprof_frame(total_frames);
     plat_sample_frame(total_frames);
     timeline_frame(total_frames);
-    extern void reboot_test_frame(uint64_t frame);  // runtime/main.c (LARECOMP_REBOOT_AT)
-    reboot_test_frame(total_frames);
     extern void log_frame_presented(void);  // runtime/log.c ([perf] every 30 s)
     log_frame_presented();
     static uint64_t frames, last_ns, shown0;
@@ -964,21 +961,8 @@ GUEST_VK("vkQueuePresentKHR", g_vkQueuePresentKHR) {
     c->x[0] = VK_SUCCESS;
 }
 
-void vk_guest_reset(void) {
-    swapchain_free();
-    // (what the game made itself is left to the driver: the game has no way to say it's done with it)
-}
-
 // ---- for the rest of the runtime
-bool g_debug_frame;  // (the siblings' pass dumps: not here)
 void vk_crash_note(void) {
     LOG("[crash] %llu frames presented, %u shaders, %u pipelines, %llu MB of GPU memory in %u blocks\n", (unsigned long long)total_frames,
         n_modules, n_pipelines, (unsigned long long)(mem_bytes >> 20), mem_count);
-}
-int texmods_count(void) { return 0; }  // (texture packs: not yet)
-// runtime/hle/movie.c: a decoded movie frame for a texture object of the game's (NVN's, in the siblings)
-void renderer_upload_rgba(void *t, const void *rgba, uint32_t w, uint32_t h, uint32_t stride) {
-    (void)rgba, (void)stride;
-    static int once;
-    if (!once++) LOG("[movie] a frame (%ux%u) for texture object %p: this output isn't implemented\n", w, h, t);
 }

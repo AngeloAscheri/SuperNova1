@@ -1,4 +1,4 @@
-// Wii Remote + Nunchuk (runtime/hle/wiimote.c): what the remote reports, for input.c, motion.c and the menu.
+// Wii Remote + Nunchuk (runtime/hle/wiimote.c): what the remote reports, for input.c, pointer.c and motion.c.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -30,4 +30,3 @@ void wiimote_start(void);                          // the reader thread (after S
 void wiimote_state(WiimoteState *out);             // a copy, with the pointer worked out
 bool wiimote_calibrate_middle(void);               // the pointer now = the screen's middle (false: no sensor bar seen)
 void wiimote_rumble(bool on);
-bool wiimote_test_pointer(uint64_t frame, float *x, float *y);  // LARECOMP_WIIMOTE_TEST

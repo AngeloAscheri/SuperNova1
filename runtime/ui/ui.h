@@ -70,5 +70,9 @@ static const ImU32 INK = IM_COL32(40, 48, 66, 255), WHITE = IM_COL32(255, 255, 2
 // The settings, page by page (menu.mm), for both places
 struct Page { std::string name; std::vector<ui::Row> rows; };
 std::vector<Page> settings_pages(bool in_game);
+// The system's window to choose a folder in; done (any thread): what was chosen. And a web page or a folder, shown in its
+// program. Neither in a hidden test run
+void choose_folder(void (*done)(void *what_for, const char *path), void *what_for);
+void open_link(const char *url);
 // The tabs and the page under them, in a panel: both places' settings. False: back was pressed
 bool settings_draw(ui::Box b, bool in_game);

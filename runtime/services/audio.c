@@ -984,8 +984,8 @@ static void render_frame(Renderer *r, float *sink) {
                 float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
                 smp[i] = ((c3 * f + c2) * f + c1) * f + y1;
             }
-            // The voice's biquad filters. One switched on or off (the game's underwater muffle as Samus goes in or out
-            // of water, issue #55) is faded in or out over this frame: switched outright, the sound jumped from the
+            // The voice's biquad filters. One switched on or off (the game's underwater muffle as Mario goes in or out
+            // of water) is faded in or out over this frame: switched outright, the sound jumped from the
             // filtered signal to the unfiltered one (or from the filter's empty state) - a pop on a loud sound.
             for (int fi = 0; fi < 2; fi++) {
                 bool on = v->bq_on[fi], was = v->bq_was[fi];
@@ -1160,8 +1160,7 @@ int audio_output_channels(int *device_ch) {
 static void apply_gain(SDL_AudioStream *st) {
     static double env = -1;
     if (env < 0) env = getenv("LARECOMP_AUDIO_GAIN") ? atof(getenv("LARECOMP_AUDIO_GAIN")) : 1.0;
-    extern bool skip_muted(void);  // (a cutscene run to its end out of sight: runtime/hle/skip.c)
-    float g = skip_muted() ? 0.0f : (float)(env * g_settings.volume);
+    float g = (float)(env * g_settings.volume);
     if (st && SDL_GetAudioStreamGain(st) != g) SDL_SetAudioStreamGain(st, g);
 }
 
@@ -1572,7 +1571,7 @@ static void request_update(Renderer *r, IpcReq *req, IpcResp *resp) {
     }
     // effects (not processed): report them as enabled/disabled per request. From revision 10 on the status is
     // EffectInfoVersion2's: the state, then the effect's 0x80-byte result state (zero here) - 0x90 bytes each; the
-    // SDK checks the section's size against that (an InvalidUpdateInfo error otherwise: TTYD, REV11, aborts on it)
+    // SDK checks the section's size against that (an InvalidUpdateInfo error otherwise)
     const uint8_t *ein = vin + voices_sz;
     uint32_t eff_out = (r->revision >> 24) - '0' >= 10 ? 0x90 : 0x10;
     oh[5] = neffects * eff_out;
@@ -1755,9 +1754,8 @@ SERVICE("audren:u", audren_u) {
     }
     case 1: {  // GetWorkBufferSize(params)
         // The renderer mixes on the host with buffers of its own: the game's work buffer is handed over and never
-        // touched, so only its size matters - the game takes it from a heap sized for what a Switch asks for. A
-        // fixed 16 MB (Prime's heap had room) didn't fit 3D World's audio heap (an allocation failure, then the
-        // game's out-of-memory abort). About a Switch's own size instead, from the same parameters: the mix
+        // touched, so only its size matters - the game takes it from a heap sized for what a Switch asks for.
+        // About a Switch's own size, from the same parameters: the mix
         // buffers (and their upsampling for each sink and submix), the voices' and mixes' state, the memory pools.
         const uint32_t *p = (const uint32_t *)req->data;
         uint64_t samples = p[1], mixbufs = p[2], submixes = p[3], voices = p[4], sinks = p[5], effects = p[6];
@@ -1830,27 +1828,6 @@ static void audout_close(Service *s) {
     LOG("[audout] closed\n");
 }
 
-RT_ON_RESET(audio_reset) {
-    int n = 0;
-    for (int i = 0; i < 8; i++) {
-        Renderer *r = g_rens[i];
-        if (r) {
-            r->quit = true;
-            pthread_join(r->thread, NULL);
-            if (r->stream) SDL_DestroyAudioStream(r->stream);
-            if (r->wav) { wav_header(r->wav, r->wav_ch, r->wav_bytes); fclose(r->wav); }
-            for (uint32_t m = 0; m < r->nmix; m++) free(r->mix[m].buf);
-            for (uint32_t s = 0; s < r->splitters; s++) free(r->spl[s].dest);
-            free(r->voice), free(r->chres), free(r->chst), free(r->mix), free(r->fx);  // (reverb delay lines leak)
-            free(r->spl), free(r->sdst);
-            free(r);
-            g_rens[i] = NULL;
-            n++;
-        }
-        if (g_outs[i]) { audout_free(g_outs[i]); g_outs[i] = NULL; n++; }
-    }
-    LOG("[audio] reboot: %d outputs closed\n", n);
-}
 
 // Buffers are copied into an SDL stream and released once the stream has drained below its target, so the
 // stream plays the role of the hardware queue. Without a device, buffers are released in real time.

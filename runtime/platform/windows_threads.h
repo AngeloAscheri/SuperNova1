@@ -2,7 +2,7 @@
 // passes pthread_attr_setstacksize's size to Windows as the stack's commit size: 256 MB of committed memory per game
 // thread (13 at the title screen: 3.3 of the 6.65 GB the process had committed), counted against the system's
 // commit limit (RAM + page file) though almost none of it is ever touched. Reserved, the stack grows as it's used.
-// The CRT's _beginthreadex keeps its per-thread setup and cleanup. As LAS Recomp's 517a19f.
+// The CRT's _beginthreadex keeps its per-thread setup and cleanup.
 #pragma once
 #ifdef _WIN32
 #include <windows.h>

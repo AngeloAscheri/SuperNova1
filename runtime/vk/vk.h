@@ -67,14 +67,11 @@ void vk_frame_end(const char *shot_path);  // shot_path: the window's image as a
 // The game's frame: before its pass begins (layouts), and the semaphores its present waits for
 bool vk_frame_acquire(void);
 void vk_frame_pass(const float clear[4]);
-void vk_frame_wait_for(const VkSemaphore *sems, uint32_t n);
 void vk_save_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h);
 
 // ---- guest.c
-void vk_guest_reset(void);      // (reboot: what the game made is gone)
 void vk_guest_represent(void);  // the last frame again (the menu while the game is paused)
 
 const char *vk_gpu_name(void);
-const char *vk_api_status(void);
 void vk_pipeline_cache_save(void);
 extern _Atomic uint64_t vk_last_build_ns;  // when a pipeline was last built (0: none yet)

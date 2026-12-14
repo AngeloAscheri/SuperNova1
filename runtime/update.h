@@ -1,4 +1,4 @@
-// In-app updates (issue #36): the start screen asks GitHub for the latest release and offers it (runtime/update.c).
+// In-app updates: the start screen asks GitHub for the latest release and offers it (runtime/update.c).
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
