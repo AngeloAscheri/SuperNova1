@@ -1,0 +1,662 @@
+// The game's Vulkan: what main imports from the console's driver (subsdk4, vulkan.nss), on the host's.
+//
+// Guest addresses are host addresses and Vulkan's structures have the same layout on both, so most functions go
+// straight through (PASS); allocation callbacks are the game's own code, and left out. What differs:
+//   - the instance, device and queue are device.c's (the window's), handed out when the game creates its own;
+//   - the console's window surface (VK_NN_vi_surface) and swapchain: ordinary images here. Presenting one draws it into
+//     the window's image, the menus on top, and paces the game to the console's 60 Hz.
+// LARECOMP_VK_TRACE=1 logs what the game creates (each kind once), =2 every call.
+#include <SDL3/SDL.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "../hle.h"
+#include "../settings.h"
+#include "../ui/menu.h"
+#include "../log.h"
+#include "renderer.h"
+#include "vk.h"
+
+typedef uint64_t (*Fn8)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+
+static int trace_level(void) {
+    static int t = -1;
+    if (t < 0) t = getenv("LARECOMP_VK_TRACE") ? atoi(getenv("LARECOMP_VK_TRACE")) : 0;
+    return t;
+}
+
+static void *host_proc(const char *name) {
+    void *p = (void *)vkGetDeviceProcAddr(g_vk.dev, name);
+    if (!p) p = (void *)vkGetInstanceProcAddr(g_vk.inst, name);
+    if (!p) FATAL("the GPU driver has no %s\n", name);
+    return p;
+}
+
+// (HLE_FUNC, traced)
+#define VK_FUNC(sym, fn)                                                                                   \
+    static void fn##_do(Cpu *c);                                                                           \
+    HLE_FUNC(sym, fn) {                                                                                    \
+        uint64_t a0 = c->x[0], a1 = c->x[1], a2 = c->x[2], a3 = c->x[3];                                   \
+        fn##_do(c);                                                                                        \
+        if (trace_level() > 1) LOG("[gvk] " sym "(%llx, %llx, %llx, %llx) = %d\n", (unsigned long long)a0, \
+                                   (unsigned long long)a1, (unsigned long long)a2, (unsigned long long)a3, (int)c->x[0]); \
+    }                                                                                                      \
+    static void fn##_do(Cpu *c)
+
+// alloc: the argument holding the allocation callbacks, -1 none
+#define PASS(name, alloc)                                                                                  \
+    HLE_FUNC(#name, g_##name) {                                                                            \
+        static Fn8 p;                                                                                      \
+        if (!p) p = (Fn8)host_proc(#name);                                                                 \
+        if ((alloc) >= 0) c->x[(alloc) >= 0 ? (alloc) : 0] = 0;                                            \
+        if (trace_level() > 1) LOG("[gvk] " #name "\n");                                                   \
+        c->x[0] = p(c->x[0], c->x[1], c->x[2], c->x[3], c->x[4], c->x[5], c->x[6], c->x[7]);               \
+    }
+
+#define A(type, i) ((type)(uintptr_t)c->x[i])
+
+// ================================================================== instance and device
+VK_FUNC("vkGetInstanceProcAddr", g_vkGetInstanceProcAddr) {
+    const char *name = A(const char *, 1);
+    HostFn impl = name ? hle_lookup_impl(name) : NULL;
+    LOG("[gvk] vkGetInstanceProcAddr %s%s\n", name ? name : "(null)", impl ? "" : ": not here");
+    c->x[0] = impl ? hle_register(name, impl) : 0;
+}
+VK_FUNC("vkGetDeviceProcAddr", g_vkGetDeviceProcAddr) { g_vkGetInstanceProcAddr_do(c); }
+
+VK_FUNC("vkEnumerateInstanceVersion", g_vkEnumerateInstanceVersion) {
+    *A(uint32_t *, 0) = g_vk.api;
+    c->x[0] = VK_SUCCESS;
+}
+
+static void log_names(const char *what, uint32_t n, const char *const *names) {
+    for (uint32_t i = 0; i < n; i++) LOG("[gvk] %s %s\n", what, names[i]);
+}
+
+VK_FUNC("vkCreateInstance", g_vkCreateInstance) {
+    const VkInstanceCreateInfo *ci = A(const VkInstanceCreateInfo *, 0);
+    const VkApplicationInfo *ai = ci->pApplicationInfo;
+    if (ai) LOG("[gvk] instance for \"%s\" / \"%s\", api %u.%u\n", ai->pApplicationName ? ai->pApplicationName : "",
+                ai->pEngineName ? ai->pEngineName : "", VK_API_VERSION_MAJOR(ai->apiVersion), VK_API_VERSION_MINOR(ai->apiVersion));
+    log_names("instance layer", ci->enabledLayerCount, ci->ppEnabledLayerNames);
+    log_names("instance extension", ci->enabledExtensionCount, ci->ppEnabledExtensionNames);
+    extern void backend_init(void);
+    backend_init();  // (the window and device are up)
+    *A(VkInstance *, 2) = g_vk.inst;
+    c->x[0] = VK_SUCCESS;
+}
+VK_FUNC("vkDestroyInstance", g_vkDestroyInstance) { (void)c; }
+
+VK_FUNC("vkEnumeratePhysicalDevices", g_vkEnumeratePhysicalDevices) {
+    uint32_t *n = A(uint32_t *, 1);
+    VkPhysicalDevice *out = A(VkPhysicalDevice *, 2);
+    if (out && *n) out[0] = g_vk.phys;
+    *n = 1;
+    c->x[0] = VK_SUCCESS;
+}
+VK_FUNC("vkGetPhysicalDeviceProperties", g_vkGetPhysicalDeviceProperties) { *A(VkPhysicalDeviceProperties *, 1) = g_vk.props; }
+VK_FUNC("vkGetPhysicalDeviceFeatures", g_vkGetPhysicalDeviceFeatures) { *A(VkPhysicalDeviceFeatures *, 1) = g_vk.features; }
+VK_FUNC("vkGetPhysicalDeviceMemoryProperties", g_vkGetPhysicalDeviceMemoryProperties) {
+    *A(VkPhysicalDeviceMemoryProperties *, 1) = g_vk.mem;
+    static int once;
+    if (once++) return;
+    for (uint32_t i = 0; i < g_vk.mem.memoryTypeCount; i++)
+        LOG("[vk] memory type %u: flags %#x, heap %u (%llu MB)\n", i, g_vk.mem.memoryTypes[i].propertyFlags, g_vk.mem.memoryTypes[i].heapIndex,
+            (unsigned long long)(g_vk.mem.memoryHeaps[g_vk.mem.memoryTypes[i].heapIndex].size >> 20));
+}
+// One queue family: ours (device.c pick_device: graphics, compute and the window)
+VK_FUNC("vkGetPhysicalDeviceQueueFamilyProperties", g_vkGetPhysicalDeviceQueueFamilyProperties) {
+    uint32_t *n = A(uint32_t *, 1);
+    VkQueueFamilyProperties *out = A(VkQueueFamilyProperties *, 2);
+    if (out && *n) {
+        VkQueueFamilyProperties q[16];
+        uint32_t nq = 16;
+        vkGetPhysicalDeviceQueueFamilyProperties(g_vk.phys, &nq, q);
+        out[0] = q[g_vk.qfam];
+        out[0].queueCount = 1;
+    }
+    *n = 1;
+}
+
+VK_FUNC("vkCreateDevice", g_vkCreateDevice) {
+    const VkDeviceCreateInfo *ci = A(const VkDeviceCreateInfo *, 1);
+    log_names("device extension", ci->enabledExtensionCount, ci->ppEnabledExtensionNames);
+    for (const VkBaseInStructure *s = ci->pNext; s; s = s->pNext) LOG("[gvk] device: structure %d\n", s->sType);
+    if (ci->pEnabledFeatures) {
+        const VkBool32 *want = (const VkBool32 *)ci->pEnabledFeatures, *have = (const VkBool32 *)&g_vk.features;
+        for (size_t i = 0; i < sizeof(VkPhysicalDeviceFeatures) / 4; i++)
+            if (want[i] && !have[i]) LOG("[gvk] device: feature %zu wanted, this GPU doesn't have it\n", i);
+    }
+    *A(VkDevice *, 3) = g_vk.dev;
+    c->x[0] = VK_SUCCESS;
+}
+VK_FUNC("vkDestroyDevice", g_vkDestroyDevice) { (void)c; }
+VK_FUNC("vkGetDeviceQueue", g_vkGetDeviceQueue) { *A(VkQueue *, 3) = g_vk.queue; }
+
+VK_FUNC("vkCreateCommandPool", g_vkCreateCommandPool) {
+    VkCommandPoolCreateInfo ci = *A(const VkCommandPoolCreateInfo *, 1);
+    ci.queueFamilyIndex = g_vk.qfam;
+    c->x[0] = (uint32_t)vkCreateCommandPool(g_vk.dev, &ci, NULL, A(VkCommandPool *, 3));
+}
+PASS(vkDestroyCommandPool, 2)
+
+// ================================================================== queue
+VK_FUNC("vkQueueSubmit", g_vkQueueSubmit) {
+    vk_queue_lock();
+    VkResult r = vkQueueSubmit(g_vk.queue, A(uint32_t, 1), A(const VkSubmitInfo *, 2), A(VkFence, 3));
+    vk_queue_unlock();
+    if (r == VK_ERROR_DEVICE_LOST) { vk_device_fault_report(); FATAL("vkQueueSubmit: the GPU device was lost\n"); }
+    if (r != VK_SUCCESS) LOG("[gvk] vkQueueSubmit: %d\n", r);
+    c->x[0] = (uint32_t)r;
+}
+VK_FUNC("vkWaitForFences", g_vkWaitForFences) {
+    extern __thread uint64_t g_blocked_ns;
+    uint64_t t0 = SDL_GetTicksNS();
+    VkResult r = vkWaitForFences(g_vk.dev, A(uint32_t, 1), A(const VkFence *, 2), A(VkBool32, 3), c->x[4]);
+    g_blocked_ns += SDL_GetTicksNS() - t0;
+    if (r == VK_ERROR_DEVICE_LOST) { vk_device_fault_report(); FATAL("vkWaitForFences: the GPU device was lost\n"); }
+    c->x[0] = (uint32_t)r;
+}
+PASS(vkCreateFence, 2)
+PASS(vkDestroyFence, 2)
+PASS(vkResetFences, -1)
+PASS(vkGetFenceStatus, -1)
+PASS(vkCreateSemaphore, 2)
+PASS(vkDestroySemaphore, 2)
+
+// ================================================================== memory, buffers, images
+static _Atomic uint64_t mem_bytes;
+static _Atomic uint32_t mem_count;
+
+VK_FUNC("vkAllocateMemory", g_vkAllocateMemory) {
+    const VkMemoryAllocateInfo *ai = A(const VkMemoryAllocateInfo *, 1);
+    if (trace_level()) {
+        LOG("[gvk] memory: %llu KB of type %u (flags %#x)\n", (unsigned long long)(ai->allocationSize >> 10), ai->memoryTypeIndex,
+            ai->memoryTypeIndex < g_vk.mem.memoryTypeCount ? g_vk.mem.memoryTypes[ai->memoryTypeIndex].propertyFlags : 0);
+        for (const VkBaseInStructure *s = ai->pNext; s; s = s->pNext) LOG("[gvk]   structure %d\n", s->sType);
+    }
+    VkResult r = vkAllocateMemory(g_vk.dev, ai, NULL, A(VkDeviceMemory *, 3));
+    if (r == VK_SUCCESS) mem_bytes += ai->allocationSize, mem_count++;
+    else LOG("[gvk] no memory: %llu MB of type %u (error %d), %llu MB in %u blocks so far\n", (unsigned long long)(ai->allocationSize >> 20),
+             ai->memoryTypeIndex, r, (unsigned long long)(mem_bytes >> 20), mem_count);
+    c->x[0] = (uint32_t)r;
+}
+PASS(vkFreeMemory, 2)
+PASS(vkMapMemory, -1)
+PASS(vkUnmapMemory, -1)
+PASS(vkFlushMappedMemoryRanges, -1)
+PASS(vkInvalidateMappedMemoryRanges, -1)
+PASS(vkCreateBuffer, 2)
+PASS(vkDestroyBuffer, 2)
+PASS(vkGetBufferMemoryRequirements, -1)
+PASS(vkBindBufferMemory, -1)
+
+VK_FUNC("vkCreateImage", g_vkCreateImage) {
+    const VkImageCreateInfo *ci = A(const VkImageCreateInfo *, 1);
+    VkImageFormatProperties fp;
+    VkResult ok = vkGetPhysicalDeviceImageFormatProperties(g_vk.phys, ci->format, ci->imageType, ci->tiling, ci->usage, ci->flags, &fp);
+    {   // each kind of image once (which formats, tilings and uses the game relies on - it never asks what's offered)
+        static struct { uint32_t format, tiling, usage, flags, layout; } seen[256];
+        static int nseen;
+        static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+        pthread_mutex_lock(&lock);
+        bool found = false;
+        for (int i = 0; i < nseen && !found; i++)
+            found = seen[i].format == ci->format && seen[i].tiling == ci->tiling && seen[i].usage == ci->usage && seen[i].flags == ci->flags &&
+                    seen[i].layout == ci->initialLayout;
+        if (!found && nseen < 256) {
+            seen[nseen].format = ci->format, seen[nseen].tiling = ci->tiling, seen[nseen].usage = ci->usage;
+            seen[nseen].flags = ci->flags, seen[nseen++].layout = ci->initialLayout;
+            if (trace_level() || ok != VK_SUCCESS)
+                LOG("[gvk] image: format %d %s usage %#x flags %#x layout %d, first %ux%ux%u, %u levels, %u layers%s\n", ci->format,
+                    ci->tiling == VK_IMAGE_TILING_LINEAR ? "linear" : ci->tiling == VK_IMAGE_TILING_OPTIMAL ? "optimal" : "other tiling",
+                    ci->usage, ci->flags, ci->initialLayout, ci->extent.width, ci->extent.height, ci->extent.depth, ci->mipLevels,
+                    ci->arrayLayers, ok == VK_SUCCESS ? "" : ": NOT OFFERED by this GPU");
+            for (const VkBaseInStructure *s = ci->pNext; s; s = s->pNext) LOG("[gvk]   structure %d\n", s->sType);
+        }
+        pthread_mutex_unlock(&lock);
+    }
+    c->x[0] = (uint32_t)vkCreateImage(g_vk.dev, ci, NULL, A(VkImage *, 3));
+}
+PASS(vkDestroyImage, 2)
+PASS(vkGetImageMemoryRequirements, -1)
+PASS(vkGetImageMemoryRequirements2, -1)
+PASS(vkGetImageSubresourceLayout, -1)
+PASS(vkBindImageMemory, -1)
+PASS(vkCreateImageView, 2)
+PASS(vkDestroyImageView, 2)
+PASS(vkCreateSampler, 2)
+PASS(vkDestroySampler, 2)
+
+// ================================================================== shaders, pipelines, descriptors
+static _Atomic uint32_t n_modules, n_pipelines;
+static _Atomic uint64_t pipeline_ns;
+
+VK_FUNC("vkCreateShaderModule", g_vkCreateShaderModule) {
+    const VkShaderModuleCreateInfo *ci = A(const VkShaderModuleCreateInfo *, 1);
+    uint32_t id = n_modules++;
+    if (ENV("LARECOMP_VK_DUMP_SPIRV")) {  // (test) every shader the game makes: build/spirv/<n>.spv
+        char path[64];
+        mkdir("build", 0755), mkdir("build/spirv", 0755);
+        snprintf(path, sizeof path, "build/spirv/%05u.spv", id);
+        FILE *f = fopen(path, "wb");
+        if (f) { fwrite(ci->pCode, 1, ci->codeSize, f); fclose(f); }
+    }
+    c->x[0] = (uint32_t)vkCreateShaderModule(g_vk.dev, ci, NULL, A(VkShaderModule *, 3));
+}
+PASS(vkDestroyShaderModule, 2)
+
+// The game's pipelines go through our pipeline cache (cache/vk_pipelines.bin), not the ones it makes: those start from
+// the game's own files, made by the console's driver for the console's GPU
+VK_FUNC("vkCreateGraphicsPipelines", g_vkCreateGraphicsPipelines) {
+    uint64_t t0 = SDL_GetTicksNS();
+    VkResult r = vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, A(uint32_t, 2), A(const VkGraphicsPipelineCreateInfo *, 3), NULL,
+                                           A(VkPipeline *, 5));
+    uint64_t took = SDL_GetTicksNS() - t0;
+    n_pipelines += A(uint32_t, 2);
+    pipeline_ns += took;
+    atomic_store(&vk_last_build_ns, plat_now_ns());
+    static _Atomic int nslow;
+    if (took > 100000000ull && nslow++ < 60) LOG("[shader] slow pipeline build: %.0f ms (pipeline %u)\n", took / 1e6, n_pipelines);
+    if (r != VK_SUCCESS) LOG("[gvk] vkCreateGraphicsPipelines: %d\n", r);
+    c->x[0] = (uint32_t)r;
+}
+PASS(vkDestroyPipeline, 2)
+VK_FUNC("vkCreatePipelineCache", g_vkCreatePipelineCache) {
+    const VkPipelineCacheCreateInfo *ci = A(const VkPipelineCacheCreateInfo *, 1);
+    LOG("[gvk] pipeline cache with %zu KB of the game's\n", ci->initialDataSize >> 10);
+    VkPipelineCacheCreateInfo empty = {.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+    c->x[0] = (uint32_t)vkCreatePipelineCache(g_vk.dev, &empty, NULL, A(VkPipelineCache *, 3));
+}
+PASS(vkDestroyPipelineCache, 2)
+PASS(vkMergePipelineCaches, -1)
+PASS(vkGetPipelineCacheData, -1)
+PASS(vkCreatePipelineLayout, 2)
+PASS(vkDestroyPipelineLayout, 2)
+PASS(vkCreateDescriptorSetLayout, 2)
+PASS(vkDestroyDescriptorSetLayout, 2)
+PASS(vkCreateDescriptorPool, 2)
+PASS(vkDestroyDescriptorPool, 2)
+PASS(vkAllocateDescriptorSets, -1)
+PASS(vkFreeDescriptorSets, -1)
+PASS(vkUpdateDescriptorSets, -1)
+PASS(vkCreateRenderPass, 2)
+PASS(vkDestroyRenderPass, 2)
+PASS(vkCreateFramebuffer, 2)
+PASS(vkDestroyFramebuffer, 2)
+PASS(vkCreateQueryPool, 2)
+PASS(vkDestroyQueryPool, 2)
+PASS(vkGetQueryPoolResults, -1)
+
+// ================================================================== commands
+PASS(vkAllocateCommandBuffers, -1)
+PASS(vkFreeCommandBuffers, -1)
+PASS(vkResetCommandBuffer, -1)
+PASS(vkBeginCommandBuffer, -1)
+PASS(vkEndCommandBuffer, -1)
+PASS(vkCmdBeginQuery, -1)
+PASS(vkCmdEndQuery, -1)
+PASS(vkCmdResetQueryPool, -1)
+PASS(vkCmdWriteTimestamp, -1)
+PASS(vkCmdBeginRenderPass, -1)
+PASS(vkCmdEndRenderPass, -1)
+PASS(vkCmdBindDescriptorSets, -1)
+PASS(vkCmdBindIndexBuffer, -1)
+PASS(vkCmdBindPipeline, -1)
+PASS(vkCmdBindVertexBuffers, -1)
+PASS(vkCmdCopyImage, -1)
+PASS(vkCmdCopyImageToBuffer, -1)
+PASS(vkCmdDraw, -1)
+PASS(vkCmdDrawIndexed, -1)
+PASS(vkCmdPushConstants, -1)
+PASS(vkCmdSetScissor, -1)
+PASS(vkCmdSetViewport, -1)
+
+// (ten arguments: the last two on the stack, eight bytes each)
+VK_FUNC("vkCmdPipelineBarrier", g_vkCmdPipelineBarrier) {
+    const uint64_t *st = (const uint64_t *)(uintptr_t)c->sp;
+    vkCmdPipelineBarrier(A(VkCommandBuffer, 0), A(uint32_t, 1), A(uint32_t, 2), A(uint32_t, 3), A(uint32_t, 4), A(const VkMemoryBarrier *, 5),
+                         A(uint32_t, 6), A(const VkBufferMemoryBarrier *, 7), (uint32_t)st[0], (const VkImageMemoryBarrier *)(uintptr_t)st[1]);
+}
+
+// ================================================================== the console's window surface and swapchain
+#define SURFACE ((VkSurfaceKHR)0x5355524641434501ull)  // (never given to the host's driver)
+#define SWAPCHAIN ((VkSwapchainKHR)0x5357415043484e01ull)
+#define GIMAGES 4
+static struct {
+    uint32_t n, next, width, height;
+    VkFormat format;
+    struct { VkImage img; VkDeviceMemory mem; VkImageView view; VkDescriptorSet set; } im[GIMAGES];
+    int last;  // the image presented last, -1 none
+} gsc = {.last = -1};
+
+VK_FUNC("vkCreateViSurfaceNN", g_vkCreateViSurfaceNN) {
+    *A(VkSurfaceKHR *, 3) = SURFACE;
+    c->x[0] = VK_SUCCESS;
+}
+VK_FUNC("vkDestroySurfaceKHR", g_vkDestroySurfaceKHR) { (void)c; }
+VK_FUNC("vkGetPhysicalDeviceSurfaceSupportKHR", g_vkGetPhysicalDeviceSurfaceSupportKHR) {
+    *A(VkBool32 *, 3) = VK_TRUE;
+    c->x[0] = VK_SUCCESS;
+}
+VK_FUNC("vkGetPhysicalDeviceSurfaceCapabilitiesKHR", g_vkGetPhysicalDeviceSurfaceCapabilitiesKHR) {
+    *A(VkSurfaceCapabilitiesKHR *, 2) = (VkSurfaceCapabilitiesKHR){
+        .minImageCount = 2, .maxImageCount = GIMAGES, .currentExtent = {1920, 1080}, .minImageExtent = {1, 1}, .maxImageExtent = {3840, 2160},
+        .maxImageArrayLayers = 1,
+        // (the console's driver: Inherit, which the game asks for and checks)
+        .supportedTransforms = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR | VK_SURFACE_TRANSFORM_INHERIT_BIT_KHR,
+        .currentTransform = VK_SURFACE_TRANSFORM_INHERIT_BIT_KHR,
+        .supportedCompositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR | VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+        .supportedUsageFlags = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                               VK_IMAGE_USAGE_SAMPLED_BIT};
+    c->x[0] = VK_SUCCESS;
+}
+static VkResult give_list(uint32_t *n, void *out, const void *list, uint32_t count, size_t each) {
+    if (!out) { *n = count; return VK_SUCCESS; }
+    bool all = *n >= count;
+    if (!all) count = *n;
+    memcpy(out, list, count * each);
+    *n = count;
+    return all ? VK_SUCCESS : VK_INCOMPLETE;
+}
+VK_FUNC("vkGetPhysicalDeviceSurfaceFormatsKHR", g_vkGetPhysicalDeviceSurfaceFormatsKHR) {
+    static const VkSurfaceFormatKHR f[] = {{VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR},
+                                           {VK_FORMAT_R8G8B8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR},
+                                           {VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}};
+    c->x[0] = (uint32_t)give_list(A(uint32_t *, 2), A(void *, 3), f, 3, sizeof f[0]);
+}
+VK_FUNC("vkGetPhysicalDeviceSurfacePresentModesKHR", g_vkGetPhysicalDeviceSurfacePresentModesKHR) {
+    static const VkPresentModeKHR m[] = {VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_MAILBOX_KHR};
+    c->x[0] = (uint32_t)give_list(A(uint32_t *, 2), A(void *, 3), m, 2, sizeof m[0]);
+}
+
+// ---- drawing the game's image into the window
+static VkDescriptorSetLayout set_layout;
+static VkPipelineLayout pipe_layout;
+static VkPipeline pipe;
+static VkDescriptorPool set_pool;
+
+static void present_pipeline(void) {
+    static VkRenderPass made_for;
+    if (pipe && made_for == g_vk.pass) return;
+    made_for = g_vk.pass;
+    if (!set_layout) {
+        VkSampler s = vk_linear_sampler();
+        VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, &s};
+        VkDescriptorSetLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1, .pBindings = &b};
+        VK_CHECK(vkCreateDescriptorSetLayout(g_vk.dev, &li, NULL, &set_layout));
+        VkPipelineLayoutCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &set_layout};
+        VK_CHECK(vkCreatePipelineLayout(g_vk.dev, &pi, NULL, &pipe_layout));
+        VkDescriptorPoolSize ps = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, GIMAGES};
+        VkDescriptorPoolCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+                                         .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, .maxSets = GIMAGES,
+                                         .poolSizeCount = 1, .pPoolSizes = &ps};
+        VK_CHECK(vkCreateDescriptorPool(g_vk.dev, &di, NULL, &set_pool));
+    }
+    static const char vs[] =
+        "#version 450\nlayout(location = 0) out vec2 uv;\n"
+        "void main() { uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2); gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0); }\n";
+    static const char fs[] =
+        "#version 450\nlayout(location = 0) in vec2 uv;\nlayout(location = 0) out vec4 color;\n"
+        "layout(binding = 0) uniform sampler2D img;\nvoid main() { color = vec4(texture(img, uv).rgb, 1.0); }\n";
+    VkShaderModule vm = vk_glsl(vs, false, "present.vert"), fm = vk_glsl(fs, true, "present.frag");
+    VkPipelineShaderStageCreateInfo st[2] = {
+        {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = vm, .pName = "main"},
+        {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = fm, .pName = "main"}};
+    VkPipelineVertexInputStateCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo ia = {.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+                                                 .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
+    VkPipelineViewportStateCreateInfo vp = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};
+    VkPipelineRasterizationStateCreateInfo rs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+                                                 .polygonMode = VK_POLYGON_MODE_FILL, .cullMode = VK_CULL_MODE_NONE, .lineWidth = 1};
+    VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+                                               .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
+    VkPipelineColorBlendAttachmentState ba = {.colorWriteMask = 0xF};
+    VkPipelineColorBlendStateCreateInfo cbs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1, .pAttachments = &ba};
+    VkDynamicState dy[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo ds = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = 2, .pDynamicStates = dy};
+    VkGraphicsPipelineCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = 2, .pStages = st,
+                                       .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs,
+                                       .pMultisampleState = &ms, .pColorBlendState = &cbs, .pDynamicState = &ds, .layout = pipe_layout,
+                                       .renderPass = g_vk.pass};
+    VK_CHECK(vkCreateGraphicsPipelines(g_vk.dev, g_vk.pcache, 1, &pi, NULL, &pipe));
+    vkDestroyShaderModule(g_vk.dev, vm, NULL);
+    vkDestroyShaderModule(g_vk.dev, fm, NULL);
+}
+
+static VkFormat unorm_of(VkFormat f) {  // the bytes the game wrote are what the window shows
+    return f == VK_FORMAT_R8G8B8A8_SRGB ? VK_FORMAT_R8G8B8A8_UNORM : f == VK_FORMAT_B8G8R8A8_SRGB ? VK_FORMAT_B8G8R8A8_UNORM : f;
+}
+
+static void swapchain_free(void) {
+    if (!gsc.n) return;
+    vk_idle();
+    for (uint32_t i = 0; i < gsc.n; i++) {
+        vkFreeDescriptorSets(g_vk.dev, set_pool, 1, &gsc.im[i].set);
+        vkDestroyImageView(g_vk.dev, gsc.im[i].view, NULL);
+        vkDestroyImage(g_vk.dev, gsc.im[i].img, NULL);
+        vkFreeMemory(g_vk.dev, gsc.im[i].mem, NULL);
+    }
+    memset(&gsc, 0, sizeof gsc);
+    gsc.last = -1;
+}
+
+VK_FUNC("vkCreateSwapchainKHR", g_vkCreateSwapchainKHR) {
+    const VkSwapchainCreateInfoKHR *ci = A(const VkSwapchainCreateInfoKHR *, 1);
+    LOG("[gvk] the game's swapchain: %ux%u, format %d, %u images, usage %#x, present mode %d\n", ci->imageExtent.width, ci->imageExtent.height,
+        ci->imageFormat, ci->minImageCount, ci->imageUsage, ci->presentMode);
+    swapchain_free();
+    present_pipeline();
+    gsc.n = ci->minImageCount < 2 ? 2 : ci->minImageCount > GIMAGES ? GIMAGES : ci->minImageCount;
+    gsc.width = ci->imageExtent.width, gsc.height = ci->imageExtent.height, gsc.format = ci->imageFormat;
+    VkFormat show = unorm_of(gsc.format);
+    for (uint32_t i = 0; i < gsc.n; i++) {
+        VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .flags = show != gsc.format ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0,
+                                .imageType = VK_IMAGE_TYPE_2D, .format = gsc.format, .extent = {gsc.width, gsc.height, 1}, .mipLevels = 1,
+                                .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+                                .usage = ci->imageUsage | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
+        VK_CHECK(vkCreateImage(g_vk.dev, &ii, NULL, &gsc.im[i].img));
+        VkMemoryRequirements mr;
+        vkGetImageMemoryRequirements(g_vk.dev, gsc.im[i].img, &mr);
+        VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size,
+                                   .memoryTypeIndex = vk_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0)};
+        VK_CHECK(vkAllocateMemory(g_vk.dev, &ai, NULL, &gsc.im[i].mem));
+        VK_CHECK(vkBindImageMemory(g_vk.dev, gsc.im[i].img, gsc.im[i].mem, 0));
+        VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = gsc.im[i].img, .viewType = VK_IMAGE_VIEW_TYPE_2D,
+                                    .format = show, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+        VK_CHECK(vkCreateImageView(g_vk.dev, &vi, NULL, &gsc.im[i].view));
+        VkDescriptorSetAllocateInfo si = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = set_pool,
+                                          .descriptorSetCount = 1, .pSetLayouts = &set_layout};
+        VK_CHECK(vkAllocateDescriptorSets(g_vk.dev, &si, &gsc.im[i].set));
+        VkDescriptorImageInfo di = {.imageView = gsc.im[i].view, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet wr = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = gsc.im[i].set, .descriptorCount = 1,
+                                   .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di};
+        vkUpdateDescriptorSets(g_vk.dev, 1, &wr, 0, NULL);
+    }
+    *A(VkSwapchainKHR *, 3) = SWAPCHAIN;
+    c->x[0] = VK_SUCCESS;
+}
+VK_FUNC("vkDestroySwapchainKHR", g_vkDestroySwapchainKHR) {
+    if (A(VkSwapchainKHR, 1) == SWAPCHAIN) swapchain_free();
+}
+VK_FUNC("vkGetSwapchainImagesKHR", g_vkGetSwapchainImagesKHR) {
+    VkImage im[GIMAGES];
+    for (uint32_t i = 0; i < gsc.n; i++) im[i] = gsc.im[i].img;
+    c->x[0] = (uint32_t)give_list(A(uint32_t *, 2), A(void *, 3), im, gsc.n, sizeof im[0]);
+}
+VK_FUNC("vkAcquireNextImageKHR", g_vkAcquireNextImageKHR) {
+    VkSemaphore sem = A(VkSemaphore, 3);
+    VkFence fence = A(VkFence, 4);
+    *A(uint32_t *, 5) = gsc.next;
+    gsc.next = (gsc.next + 1) % gsc.n;
+    if (sem || fence) {  // (signaled after everything before it on the queue: the window's copy of that image too)
+        VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .signalSemaphoreCount = sem ? 1 : 0, .pSignalSemaphores = &sem};
+        vk_queue_lock();
+        vkQueueSubmit(g_vk.queue, 1, &si, fence);
+        vk_queue_unlock();
+    }
+    c->x[0] = VK_SUCCESS;
+}
+
+// ---- presenting
+static uint64_t total_frames;
+uint64_t renderer_present_count(void) { return total_frames; }
+uint64_t vk_frame_counter(void) { return total_frames; }
+static _Atomic uint32_t g_game_rect_bits[4];  // where the game's image is in the window, 0..1: x, y, width, height
+void vk_game_rect(float r[4]) {
+    for (int i = 0; i < 4; i++) {
+        uint32_t b = g_game_rect_bits[i];
+        memcpy(&r[i], &b, 4);
+    }
+    if (r[2] <= 0 || r[3] <= 0) r[0] = r[1] = 0, r[2] = r[3] = 1;  // (nothing presented yet)
+}
+
+static void image_back(VkCommandBuffer cb, void *arg) {
+    vk_image_barrier(cb, (VkImage)arg, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+}
+
+// LARECOMP_SHOT_AT=<frame>,...: the window at those frames -> build/frames/frame_N.png (or LARECOMP_SHOT_DIR);
+// LARECOMP_WINDOW_SHOT=<frame> -> build/window.png, LARECOMP_EXIT_AFTER_SHOT: the program ends there
+static const char *shot_for(uint64_t frame, bool *last) {
+    static char path[512];
+    extern char g_window_shot_request[256];  // ("shot" in LARECOMP_HOST_INPUT, runtime/hle/input.c)
+    if (g_window_shot_request[0]) {
+        snprintf(path, sizeof path, "%s", g_window_shot_request);
+        g_window_shot_request[0] = 0;
+        return path;
+    }
+    const char *one = ENV("LARECOMP_WINDOW_SHOT"), *list = ENV("LARECOMP_SHOT_AT"), *dir = ENV("LARECOMP_SHOT_DIR");
+    if (one && strtoull(one, NULL, 10) == frame) {
+        *last = ENV("LARECOMP_EXIT_AFTER_SHOT") != NULL;
+        return ENV("LARECOMP_SHOT_PATH") ? ENV("LARECOMP_SHOT_PATH") : "build/window.png";
+    }
+    for (const char *p = list; p && *p;) {
+        char *e;
+        uint64_t at = strtoull(p, &e, 10);
+        if (at == frame) {
+            if (!dir) dir = "build/frames";
+            mkdir("build", 0755), mkdir(dir, 0755);
+            snprintf(path, sizeof path, "%s/frame_%05llu.png", dir, (unsigned long long)frame);
+            return path;
+        }
+        p = *e == ',' ? e + 1 : NULL;
+    }
+    return NULL;
+}
+
+static void draw_frame(int idx, const VkSemaphore *waits, uint32_t nwaits) {
+    static const float black[4] = {0, 0, 0, 1};
+    if (!vk_frame_acquire()) {
+        if (nwaits) {  // (minimized: the semaphores are still the present's to wait for)
+            VkPipelineStageFlags st[8];
+            for (uint32_t i = 0; i < nwaits && i < 8; i++) st[i] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+            VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .waitSemaphoreCount = nwaits < 8 ? nwaits : 8, .pWaitSemaphores = waits,
+                               .pWaitDstStageMask = st};
+            vk_queue_lock();
+            vkQueueSubmit(g_vk.queue, 1, &si, VK_NULL_HANDLE);
+            vk_queue_unlock();
+        }
+        return;
+    }
+    VkCommandBuffer cb = vk_frame_cmd();
+    vk_frame_wait_for(waits, nwaits);
+    vk_image_barrier(cb, gsc.im[idx].img, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    vk_frame_pass(black);
+    present_pipeline();
+    float dw = (float)g_vk.sc_extent.width, dh = (float)g_vk.sc_extent.height, ga = (float)gsc.width / (float)gsc.height;
+    float vw = dw, vh = dh;
+    if (dw / dh > ga) vw = dh * ga;
+    else vh = dw / ga;
+    VkViewport vp = {(dw - vw) / 2, (dh - vh) / 2, vw, vh, 0, 1};
+    const float rect[4] = {vp.x / dw, vp.y / dh, vw / dw, vh / dh};
+    for (int i = 0; i < 4; i++) {
+        uint32_t b;
+        memcpy(&b, &rect[i], 4);
+        g_game_rect_bits[i] = b;
+    }
+    vkCmdSetViewport(cb, 0, 1, &vp);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_layout, 0, 1, &gsc.im[idx].set, 0, NULL);
+    vkCmdDraw(cb, 3, 1, 0, 0);
+    {   // (test) LARECOMP_MENU_AT=<frame>: the menu opens there
+        const char *e = ENV("LARECOMP_MENU_AT");
+        if (e && strtoull(e, NULL, 10) == total_frames + 1) { extern void menu_test_open(void); menu_test_open(); }
+    }
+    menu_render((void *)cb, g_vk.sc_extent.width, g_vk.sc_extent.height);
+    vk_frame_after(image_back, (void *)gsc.im[idx].img);
+    bool last = false;
+    vk_frame_end(shot_for(total_frames + 1, &last));
+    if (last) { log_finish("a test's shot was taken"); fflush(stderr); _exit(0); }
+}
+
+void vk_guest_represent(void) {
+    if (gsc.last >= 0) draw_frame(gsc.last, NULL, 0);
+    else SDL_Delay(16);
+}
+void backend_represent(void) { vk_guest_represent(); }
+
+// The console's display holds the game to 60 frames a second (its swapchain is FIFO)
+static void pace(void) {
+    static uint64_t next;
+    const uint64_t period = 16666667;
+    if (ENV("LARECOMP_UNCAPPED")) return;  // (test: how fast it can go)
+    uint64_t now = plat_now_ns();
+    if (now > next + period) next = now;  // (late: no catching up in a burst)
+    else plat_sleep_until_ns(next);
+    next += period;
+}
+
+VK_FUNC("vkQueuePresentKHR", g_vkQueuePresentKHR) {
+    const VkPresentInfoKHR *pi = A(const VkPresentInfoKHR *, 1);
+    int idx = pi->swapchainCount ? (int)pi->pImageIndices[0] : 0;
+    if (idx < 0 || (uint32_t)idx >= gsc.n) FATAL("present of image %d of %u\n", idx, gsc.n);
+    gsc.last = idx;
+    pace();
+    draw_frame(idx, pi->pWaitSemaphores, pi->waitSemaphoreCount);
+    if (pi->pResults) pi->pResults[0] = VK_SUCCESS;
+    total_frames++;
+    extern void input_frame(uint64_t frame);
+    input_frame(total_frames);
+    extern void fnprof_frame(uint64_t frame);
+    fnprof_frame(total_frames);
+    extern void reboot_test_frame(uint64_t frame);  // runtime/main.c (LARECOMP_REBOOT_AT)
+    reboot_test_frame(total_frames);
+    extern void log_frame_presented(void);  // runtime/log.c ([perf] every 30 s)
+    log_frame_presented();
+    static uint64_t frames, last_ns;
+    static double max_gap, prev;
+    uint64_t now = SDL_GetTicksNS();
+    double t = now / 1e9;
+    if (prev > 0 && t - prev > max_gap) max_gap = t - prev;
+    prev = t;
+    frames++;
+    if (now - last_ns >= 2000000000ull) {
+        if (last_ns)
+            LOG("[vk] t=%.1f frame %llu %.1f fps max %.0f ms, %u shaders, %u pipelines (%.1f s), %llu MB in %u blocks\n", t,
+                (unsigned long long)total_frames, frames * 1e9 / (double)(now - last_ns), max_gap * 1000.0, n_modules, n_pipelines,
+                pipeline_ns / 1e9, (unsigned long long)(mem_bytes >> 20), mem_count);
+        max_gap = 0, frames = 0, last_ns = now;
+    }
+    c->x[0] = VK_SUCCESS;
+}
+
+void vk_guest_reset(void) {
+    swapchain_free();
+    // (what the game made itself is left to the driver: the game has no way to say it's done with it)
+}
+
+// ---- for the rest of the runtime
+bool g_debug_frame;  // (the siblings' pass dumps: not here)
+void vk_crash_note(void) {
+    LOG("[crash] %llu frames presented, %u shaders, %u pipelines, %llu MB of GPU memory in %u blocks\n", (unsigned long long)total_frames,
+        n_modules, n_pipelines, (unsigned long long)(mem_bytes >> 20), mem_count);
+}
+int texmods_count(void) { return 0; }  // (texture packs: not yet)
+// runtime/hle/movie.c: a decoded movie frame for a texture object of the game's (NVN's, in the siblings)
+void renderer_upload_rgba(void *t, const void *rgba, uint32_t w, uint32_t h, uint32_t stride) {
+    (void)rgba, (void)stride;
+    static int once;
+    if (!once++) LOG("[movie] a frame (%ux%u) for texture object %p: this output isn't implemented\n", w, h, t);
+}
