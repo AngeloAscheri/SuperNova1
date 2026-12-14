@@ -703,9 +703,11 @@ static void level_state(SixAxisState *s) {
     static float at[2];
     float pitch = 0.01f, roll = 0;  // (a little tilt: exactly level, the game takes the sensor for missing)
     if (tilting) {
-        static float base = -1000, range[2] = {32, 26};  // (degrees) (test) LARECOMP_TILT=<held at>,<sides>,<front>
+        // Degrees. The glider flies level held 20 up, dives from some 9 down and climbs to 44 up; its lesson wants more
+        // than 40 to the side for two seconds and the nose 3 down. (test) LARECOMP_TILT=<held at>,<sides>,<front>
+        static float base = -1000, range[2] = {52, 28};
         if (base == -1000) {
-            base = 0;
+            base = 20;
             if (getenv("LARECOMP_TILT")) sscanf(getenv("LARECOMP_TILT"), "%f,%f,%f", &base, &range[0], &range[1]);
         }
         for (int i = 0; i < 2; i++) {
