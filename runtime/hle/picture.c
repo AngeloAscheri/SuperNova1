@@ -50,32 +50,52 @@ static _Thread_local bool own_width;
 void rt_screen_own_width(uint32_t on) { own_width = on; }
 uint32_t rt_screen_width(uint32_t w) { return own_width ? w : (uint32_t)lroundf((float)w * picture_shape() / 2) * 2; }
 uint32_t rt_screen_width_f(uint32_t bits) { return f2b((float)rt_screen_width((uint32_t)b2f(bits))); }
-// LayoutManager::calcAnim's: the manager too, for the layouts that are to fill the picture
-// nw4r::lyt::Pane: its link in its parent's list at 8, its children's list at 0x20 (count, first, last), its name at 0xEC
-static int pane_tree(uint64_t pane, int depth, char *out, size_t n) {
-    int o = snprintf(out, n, "%s", (const char *)(pane + 0xEC));
-    uint32_t kids = *(uint32_t *)(pane + 0x20);
-    uint64_t at = *(uint64_t *)(pane + 0x28);
-    for (uint32_t i = 0; i < kids && i < 40 && at && depth < 3 && (size_t)o + 40 < n; i++, at = *(uint64_t *)at) {
-        o += snprintf(out + o, n - (size_t)o, i ? " " : "(");
-        o += pane_tree(at - 8, depth + 1, out + o, n - (size_t)o);
-        if (i == kids - 1) o += snprintf(out + o, n - (size_t)o, ")");
-    }
-    return o;
+// LayoutManager::calcAnim's: the manager too. Its pieces that keep their shape in a 16:9 picture and are as wide as that
+// (backgrounds, the bars above and below, the bands behind text: 810 to 832 units in either game, or 1400; nothing with a
+// drawing on it) are to fill a wider one as well.
+// nw4r::lyt::Pane: its link in its parent's list at 8, its children's list at 0x20 (count, first, last), its place at
+// 0x58, its scale at 0x70, its size at 0x78, where its origin is at 0xEA (0 1 2: left, center, right), its flags at 0xEB
+// (4: it keeps its shape), its name at 0xEC
+#define WIDE_PANES 256
+static struct { uint64_t pane; float width, x, set_width, set_x; } wide[WIDE_PANES];  // (its own, and as last set)
+static void widen_pane(uint64_t pane, float shape) {
+    float *x = (float *)(uintptr_t)(pane + 0x58), *w = (float *)(uintptr_t)(pane + 0x78);
+    uint32_t h = (uint32_t)(pane >> 3) * 2654435761u >> 24, i = h, at = h;
+    do {
+        if (wide[i].pane == pane || !wide[i].pane) { at = i; break; }
+        i = (i + 1) % WIDE_PANES;
+    } while (i != h);
+    if (wide[at].pane != pane || *w != wide[at].set_width) wide[at].pane = pane, wide[at].width = *w, wide[at].x = *x;
+    else if (*x != wide[at].set_x) wide[at].x = *x;
+    float own = wide[at].width, to = fmaxf(own, fminf(own, 832) * shape);
+    *w = wide[at].set_width = to;
+    uint8_t origin = *(uint8_t *)(uintptr_t)(pane + 0xEA) % 3;
+    *x = wide[at].set_x = origin == 1 ? wide[at].x : wide[at].x * to / own;
 }
-static void dump_layout(uint64_t m) {
-    static uint64_t seen[512];
-    static int n;
-    for (int i = 0; i < n; i++) if (seen[i] == m) return;
-    if (n == 512) return;
-    seen[n++] = m;
-    uint64_t lay = *(uint64_t *)(m + 8), root = lay ? *(uint64_t *)(lay + 0x20) : 0;
-    char line[900];
-    if (root && pane_tree(root, 0, line, sizeof line)) LOG("[layout] %llx: %s\n", (unsigned long long)m, line);
+static void widen_panes(uint64_t pane, float shape, float scale, bool keeps, int depth) {
+    const bool log = getenv("LARECOMP_LOG_LAYOUTS") != NULL;
+    uint32_t kids = *(uint32_t *)(uintptr_t)(pane + 0x20);
+    uint64_t at = *(uint64_t *)(uintptr_t)(pane + 0x28);
+    scale *= *(float *)(uintptr_t)(pane + 0x70);
+    keeps |= (*(uint8_t *)(uintptr_t)(pane + 0xEB) & 4) != 0;
+    float w = *(float *)(uintptr_t)(pane + 0x78) * scale;
+    bool known = false;
+    for (uint32_t h = (uint32_t)(pane >> 3) * 2654435761u >> 24, i = h; wide[i].pane;) {
+        if (wide[i].pane == pane) { known = true; break; }
+        if ((i = (i + 1) % WIDE_PANES) == h) break;
+    }
+    if (keeps && depth && ((w >= 800 && w <= 840) || fabsf(w - 1400) < 1 || known)) {
+        if (log && !known) LOG("[layout] as wide as the picture: %s (%.0f units)\n", (const char *)(uintptr_t)(pane + 0xEC), w);
+        if (shape > 1 || known) widen_pane(pane, shape);
+    }
+    for (uint32_t i = 0; i < kids && i < 256 && at && depth < 12; i++, at = *(uint64_t *)(uintptr_t)at) widen_panes(at - 8, shape, scale, keeps, depth + 1);
 }
 uint32_t rt_layout_adjust(uint32_t bits);
-uint32_t rt_layout_adjust_of(uint32_t bits, uint64_t m) {
-    if (getenv("LARECOMP_LOG_LAYOUTS")) dump_layout(m);
+uint32_t rt_layout_adjust_of(uint32_t bits, uint64_t manager) {
+    uint64_t lay = *(uint64_t *)(uintptr_t)(manager + 8), root = lay ? *(uint64_t *)(uintptr_t)(lay + 0x20) : 0;
+    static bool widened;
+    float shape = picture_shape();
+    if (root && (shape > 1 || widened)) widened = true, widen_panes(root, shape, 1, false, 0);
     return rt_layout_adjust(bits);
 }
 uint32_t rt_layout_adjust(uint32_t bits) { return f2b(b2f(bits) / picture_shape()); }
