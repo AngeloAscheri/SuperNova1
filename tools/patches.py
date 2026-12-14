@@ -157,12 +157,13 @@ CHEATS = {
     'smg1': {
         **{a: no_loss(HEALTH) for a in (0x6b120, 0x25cfd0, 0x337634, 0x337694, 0x3376e4, 0x337734, 0x337784, 0x3377d4, 0x3378a8)},
         0x2356ac: no_less(LIVES),        # GameDataPlayerStatus::addPlayerLeft
-        0x2355bc: no_less(STAR_BITS),
+        0x178824: no_less(STAR_BITS),    # the count of the stage
+        0x1ecd64: no_less(STAR_BITS),    # GameDataPlayerStatus::addStockedStarPiece: the Observatory's
     },
     'smg2': {
         0x1ee07c: no_loss(HEALTH), 0x1fb520: no_loss(HEALTH),
         0xac864: no_less(LIVES),
-        0xa49dc: no_less(STAR_BITS), 0xa4a2c: no_less(STAR_BITS),
+        0xa49dc: no_less(STAR_BITS), 0xac898: no_less(STAR_BITS),  # the stage's, the Starship's and the maps'
     },
 }
 
