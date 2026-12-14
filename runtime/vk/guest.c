@@ -239,11 +239,21 @@ GUEST_VK("vkCreateImage", g_vkCreateImage) {
         pthread_mutex_unlock(&lock);
     }
     VkResult r = vkCreateImage(g_vk.dev, ci, NULL, A(VkImage *, 3));
-    if (r == VK_SUCCESS && ci->initialLayout == VK_IMAGE_LAYOUT_UNDEFINED) vk_guest_image_made(*A(VkImage *, 3), ci->format);
+    if (r == VK_SUCCESS) {
+        VkImage img = *A(VkImage *, 3);
+        GuestImage *g = calloc(1, sizeof *g);
+        if (!g) FATAL("out of memory\n");
+        *g = (GuestImage){.img = img, .format = ci->format, .w = ci->extent.width, .h = ci->extent.height, .levels = ci->mipLevels,
+                          .layers = ci->arrayLayers, .usage = ci->usage, .linear = ci->tiling == VK_IMAGE_TILING_LINEAR};
+        vk_guest_put((uint64_t)img, g);
+        if (ci->initialLayout == VK_IMAGE_LAYOUT_UNDEFINED) vk_guest_image_made(img, ci->format);
+    }
     c->x[0] = (uint32_t)r;
 }
 GUEST_VK("vkDestroyImage", g_vkDestroyImage) {
     vk_guest_image_gone(A(VkImage, 1));
+    GuestImage *g = A(VkImage, 1) ? vk_guest_take((uint64_t)A(VkImage, 1)) : NULL;
+    if (g) vk_scale_image_gone(g), free(g);
     vkDestroyImage(g_vk.dev, A(VkImage, 1), NULL);
 }
 PASS(vkGetImageMemoryRequirements, -1)
@@ -257,9 +267,21 @@ GUEST_VK("vkBindImageMemory", g_vkBindImageMemory) {
 GUEST_VK("vkCreateImageView", g_vkCreateImageView) {
     VkImageViewCreateInfo ci = *A(const VkImageViewCreateInfo *, 1);
     ci.format = vk_guest_format(ci.format);
-    c->x[0] = (uint32_t)vkCreateImageView(g_vk.dev, &ci, NULL, A(VkImageView *, 3));
+    VkResult r = vkCreateImageView(g_vk.dev, &ci, NULL, A(VkImageView *, 3));
+    if (r == VK_SUCCESS) {
+        GuestView *v = malloc(sizeof *v);
+        if (!v) FATAL("out of memory\n");
+        *v = (GuestView){.img = vk_guest_get((uint64_t)ci.image), .image = ci.image, .format = ci.format, .ci = ci};
+        vk_guest_put((uint64_t)*A(VkImageView *, 3), v);
+    }
+    c->x[0] = (uint32_t)r;
 }
-PASS(vkDestroyImageView, 2)
+GUEST_VK("vkDestroyImageView", g_vkDestroyImageView) {
+    VkImageView v = A(VkImageView, 1);
+    GuestView *g = v ? vk_guest_take((uint64_t)v) : NULL;
+    if (g) vk_scale_view_gone(g), free(g);
+    vkDestroyImageView(g_vk.dev, v, NULL);
+}
 PASS(vkCreateSampler, 2)
 PASS(vkDestroySampler, 2)
 
@@ -319,8 +341,24 @@ PASS(vkCreateDescriptorPool, 2)
 PASS(vkDestroyDescriptorPool, 2)
 PASS(vkAllocateDescriptorSets, -1)
 PASS(vkFreeDescriptorSets, -1)
-PASS(vkCreateFramebuffer, 2)
-PASS(vkDestroyFramebuffer, 2)
+GUEST_VK("vkCreateFramebuffer", g_vkCreateFramebuffer) {
+    const VkFramebufferCreateInfo *ci = A(const VkFramebufferCreateInfo *, 1);
+    VkResult r = vkCreateFramebuffer(g_vk.dev, ci, NULL, A(VkFramebuffer *, 3));
+    if (r == VK_SUCCESS) {
+        GuestFb *f = calloc(1, sizeof *f);
+        if (!f) FATAL("out of memory\n");
+        f->n = ci->attachmentCount, f->w = ci->width, f->h = ci->height, f->pass = ci->renderPass;
+        for (uint32_t i = 0; i < f->n && i < 4; i++) f->view[i] = vk_guest_get((uint64_t)ci->pAttachments[i]);
+        vk_guest_put((uint64_t)*A(VkFramebuffer *, 3), f);
+    }
+    c->x[0] = (uint32_t)r;
+}
+GUEST_VK("vkDestroyFramebuffer", g_vkDestroyFramebuffer) {
+    VkFramebuffer f = A(VkFramebuffer, 1);
+    GuestFb *g = f ? vk_guest_take((uint64_t)f) : NULL;
+    if (g) vk_scale_framebuffer_gone(g), free(g);
+    vkDestroyFramebuffer(g_vk.dev, f, NULL);
+}
 PASS(vkCreateQueryPool, 2)
 PASS(vkDestroyQueryPool, 2)
 PASS(vkGetQueryPoolResults, -1)
@@ -336,8 +374,6 @@ PASS(vkCmdBindIndexBuffer, -1)
 PASS(vkCmdBindPipeline, -1)
 PASS(vkCmdBindVertexBuffers, -1)
 PASS(vkCmdPushConstants, -1)
-PASS(vkCmdSetScissor, -1)
-PASS(vkCmdSetViewport, -1)
 
 // ================================================================== the console's window surface and swapchain
 #define SURFACE ((VkSurfaceKHR)0x5355524641434501ull)  // (never given to the host's driver)
@@ -346,7 +382,7 @@ PASS(vkCmdSetViewport, -1)
 static struct {
     uint32_t n, next, width, height;
     VkFormat format;
-    struct { VkImage img; VkDeviceMemory mem; VkImageView view; VkDescriptorSet set; } im[GIMAGES];
+    struct { VkImage img; VkDeviceMemory mem; VkImageView view, shown; VkDescriptorSet set[4]; int at; } im[GIMAGES];
     int last;  // the image presented last, -1 none
 } gsc = {.last = -1};
 
@@ -407,9 +443,9 @@ static void present_pipeline(void) {
         VK_CHECK(vkCreateDescriptorSetLayout(g_vk.dev, &li, NULL, &set_layout));
         VkPipelineLayoutCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &set_layout};
         VK_CHECK(vkCreatePipelineLayout(g_vk.dev, &pi, NULL, &pipe_layout));
-        VkDescriptorPoolSize ps = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, GIMAGES};
+        VkDescriptorPoolSize ps = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, GIMAGES * 4};
         VkDescriptorPoolCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-                                         .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, .maxSets = GIMAGES,
+                                         .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, .maxSets = GIMAGES * 4,
                                          .poolSizeCount = 1, .pPoolSizes = &ps};
         VK_CHECK(vkCreateDescriptorPool(g_vk.dev, &di, NULL, &set_pool));
     }
@@ -452,7 +488,9 @@ static void swapchain_free(void) {
     if (!gsc.n) return;
     vk_idle();
     for (uint32_t i = 0; i < gsc.n; i++) {
-        vkFreeDescriptorSets(g_vk.dev, set_pool, 1, &gsc.im[i].set);
+        GuestImage *gi = vk_guest_take((uint64_t)gsc.im[i].img);
+        if (gi) vk_scale_image_gone(gi), free(gi);
+        vkFreeDescriptorSets(g_vk.dev, set_pool, 4, gsc.im[i].set);
         vkDestroyImageView(g_vk.dev, gsc.im[i].view, NULL);
         vkDestroyImage(g_vk.dev, gsc.im[i].img, NULL);
         vkFreeMemory(g_vk.dev, gsc.im[i].mem, NULL);
@@ -482,18 +520,19 @@ GUEST_VK("vkCreateSwapchainKHR", g_vkCreateSwapchainKHR) {
                                    .memoryTypeIndex = vk_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0)};
         VK_CHECK(vkAllocateMemory(g_vk.dev, &ai, NULL, &gsc.im[i].mem));
         vk_guest_image_made(gsc.im[i].img, gsc.format);
+        GuestImage *gi = calloc(1, sizeof *gi);
+        if (!gi) FATAL("out of memory\n");
+        *gi = (GuestImage){.img = gsc.im[i].img, .format = gsc.format, .w = gsc.width, .h = gsc.height, .levels = 1, .layers = 1, .usage = ii.usage};
+        vk_guest_put((uint64_t)gsc.im[i].img, gi);
         VK_CHECK(vkBindImageMemory(g_vk.dev, gsc.im[i].img, gsc.im[i].mem, 0));
         vk_guest_image_bound(gsc.im[i].img);
         VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = gsc.im[i].img, .viewType = VK_IMAGE_VIEW_TYPE_2D,
                                     .format = show, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
         VK_CHECK(vkCreateImageView(g_vk.dev, &vi, NULL, &gsc.im[i].view));
+        VkDescriptorSetLayout ls[4] = {set_layout, set_layout, set_layout, set_layout};
         VkDescriptorSetAllocateInfo si = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = set_pool,
-                                          .descriptorSetCount = 1, .pSetLayouts = &set_layout};
-        VK_CHECK(vkAllocateDescriptorSets(g_vk.dev, &si, &gsc.im[i].set));
-        VkDescriptorImageInfo di = {.imageView = gsc.im[i].view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
-        VkWriteDescriptorSet wr = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = gsc.im[i].set, .descriptorCount = 1,
-                                   .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di};
-        vkUpdateDescriptorSets(g_vk.dev, 1, &wr, 0, NULL);
+                                          .descriptorSetCount = 4, .pSetLayouts = ls};
+        VK_CHECK(vkAllocateDescriptorSets(g_vk.dev, &si, gsc.im[i].set));
     }
     *A(VkSwapchainKHR *, 3) = SWAPCHAIN;
     c->x[0] = VK_SUCCESS;
@@ -562,6 +601,20 @@ static const char *shot_for(uint64_t frame, bool *last) {
     return NULL;
 }
 
+// The set showing an image of the game's: written again when what's shown of it changes (its twin: scale.c), into the
+// next of four - the frames before may still use the last
+static VkDescriptorSet shown_set(int idx) {
+    VkImageView v = vk_scale_presented(gsc.im[idx].img, gsc.im[idx].view, unorm_of(gsc.format));
+    if (v != gsc.im[idx].shown) {
+        gsc.im[idx].shown = v, gsc.im[idx].at = (gsc.im[idx].at + 1) % 4;
+        VkDescriptorImageInfo di = {.imageView = v, .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
+        VkWriteDescriptorSet wr = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = gsc.im[idx].set[gsc.im[idx].at], .descriptorCount = 1,
+                                   .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &di};
+        vkUpdateDescriptorSets(g_vk.dev, 1, &wr, 0, NULL);
+    }
+    return gsc.im[idx].set[gsc.im[idx].at];
+}
+
 static void draw_frame(int idx, const VkSemaphore *waits, uint32_t nwaits) {
     static const float black[4] = {0, 0, 0, 1};
     if (!vk_frame_acquire()) {
@@ -578,7 +631,8 @@ static void draw_frame(int idx, const VkSemaphore *waits, uint32_t nwaits) {
     }
     VkCommandBuffer cb = vk_frame_cmd();
     vk_frame_wait_for(waits, nwaits);
-    vk_image_barrier(cb, gsc.im[idx].img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL);  // (drawn before it's read)
+    vk_full_barrier(cb);  // (drawn before it's read)
+    VkDescriptorSet set = shown_set(idx);
     vk_frame_pass(black);
     present_pipeline();
     float dw = (float)g_vk.sc_extent.width, dh = (float)g_vk.sc_extent.height;
@@ -595,13 +649,16 @@ static void draw_frame(int idx, const VkSemaphore *waits, uint32_t nwaits) {
     }
     vkCmdSetViewport(cb, 0, 1, &vp);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
-    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_layout, 0, 1, &gsc.im[idx].set, 0, NULL);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_layout, 0, 1, &set, 0, NULL);
     vkCmdDraw(cb, 3, 1, 0, 0);
     {   // (test) LARECOMP_MENU_AT=<frame>: the menu opens there
         const char *e = ENV("LARECOMP_MENU_AT");
         if (e && strtoull(e, NULL, 10) == total_frames + 1) { extern void menu_test_open(void); menu_test_open(); }
     }
-    picture_window(g_vk.sc_extent.width, g_vk.sc_extent.height);  // (for the frames after it)
+    // for the frames after it
+    picture_window(g_vk.sc_extent.width, g_vk.sc_extent.height);
+    vk_scale_set(vw, vh);
+    vk_scale_frame();
     menu_render((void *)cb, g_vk.sc_extent.width, g_vk.sc_extent.height);
     bool last = false;
     vk_frame_end(shot_for(total_frames + 1, &last));

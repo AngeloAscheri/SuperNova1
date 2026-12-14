@@ -21,11 +21,42 @@ VkFormat vk_guest_format(VkFormat f);
     static void fn##_do(Cpu *c)
 
 // ---- guest_cmd.c
+void *vk_guest_get(uint64_t handle);  // what was put there, NULL nothing
+void vk_guest_put(uint64_t handle, void *data);
+void *vk_guest_take(uint64_t handle);
+typedef struct {
+    VkImage img;
+    VkFormat format;
+    uint32_t w, h, levels, layers;
+    VkImageUsageFlags usage;
+    bool linear;
+    // a target's twin at the internal resolution (scale.c)
+    VkImage twin;
+    VkDeviceMemory twin_mem;
+    uint32_t tw, th, gen;
+} GuestImage;
+typedef struct { GuestImage *img; VkImage image; VkFormat format; VkImageViewCreateInfo ci; VkImageView twin; VkImage twin_of; } GuestView;
+typedef struct { uint32_t n, w, h; GuestView *view[4]; VkRenderPass pass; VkFramebuffer twin; VkImageView twin_view[4]; } GuestFb;
 void vk_guest_image_made(VkImage img, VkFormat format);  // (an image that starts UNDEFINED)
 void vk_guest_image_bound(VkImage img);
 void vk_guest_image_gone(VkImage img);
 void vk_guest_images_ready(void);  // before each submission, the queue locked: the new ones' first transition
 void vk_guest_cmd_stats(uint64_t *passes, uint64_t *splits);
+
+void vk_full_barrier(VkCommandBuffer cb);
+
+// ---- scale.c: the internal resolution
+void vk_scale_set(float w, float h);  // the picture's size in the window
+void vk_scale_get(float *sx, float *sy);
+void vk_scale_frame(void);
+void vk_scale_image_gone(GuestImage *g);
+void vk_scale_view_gone(GuestView *v);
+void vk_scale_framebuffer_gone(GuestFb *f);
+VkImageView vk_scale_view(VkImageView view);
+VkFramebuffer vk_scale_framebuffer(VkFramebuffer fb, float *kx, float *ky);
+void vk_scale_copy_from(VkCommandBuffer cb, VkImage img);
+void vk_scale_copy_to(VkCommandBuffer cb, VkImage img);
+VkImageView vk_scale_presented(VkImage img, VkImageView own, VkFormat format);
 
 // ---- spirv.c
 uint32_t *vk_spirv_fix(const uint32_t *words, size_t n, size_t *out_n);
