@@ -34,9 +34,13 @@ typedef struct {
     VkImage twin;
     VkDeviceMemory twin_mem;
     uint32_t tw, th, gen;
+    // what the frames in between draw into in its place, and the last of them that did (between.c)
+    VkImage shadow;
+    VkDeviceMemory shadow_mem;
+    uint32_t sw, sh, drawn;
 } GuestImage;
-typedef struct { GuestImage *img; VkImage image; VkFormat format; VkImageViewCreateInfo ci; VkImageView twin; VkImage twin_of; } GuestView;
-typedef struct { uint32_t n, w, h; GuestView *view[4]; VkRenderPass pass; VkFramebuffer twin; VkImageView twin_view[4]; } GuestFb;
+typedef struct { GuestImage *img; VkImage image; VkFormat format; VkImageViewCreateInfo ci; VkImageView twin; VkImage twin_of; VkImageView shadow; VkImage shadow_of; } GuestView;
+typedef struct { uint32_t n, w, h; GuestView *view[4]; VkRenderPass pass; VkFramebuffer twin; VkImageView twin_view[4]; VkFramebuffer shadow; VkImageView shadow_view[4]; } GuestFb;
 void vk_guest_image_made(VkImage img, VkFormat format);  // (an image that starts UNDEFINED)
 void vk_guest_image_bound(VkImage img);
 void vk_guest_image_gone(VkImage img);
@@ -44,6 +48,7 @@ void vk_guest_images_ready(void);  // before each submission, the queue locked: 
 void vk_guest_cmd_stats(uint64_t *passes, uint64_t *splits);
 
 void vk_full_barrier(VkCommandBuffer cb);
+VkRect2D vk_scaled_rect(VkRect2D r, float kx, float ky);
 
 // ---- scale.c: the internal resolution
 void vk_scale_set(float w, float h);  // the picture's size in the window

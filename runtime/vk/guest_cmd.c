@@ -16,6 +16,7 @@
 
 #include "../hle.h"
 #include "guest.h"
+#include "tape.h"
 #include "vk.h"
 
 #define A(type, i) ((type)(uintptr_t)c->x[i])
@@ -198,7 +199,7 @@ static void inside(VkCommandBuffer cb) {
 }
 
 // Viewports and scissors as they come to a draw: the game sets them before and inside its passes, in its own pixels
-static VkRect2D scaled_rect(VkRect2D r, float kx, float ky) {
+VkRect2D vk_scaled_rect(VkRect2D r, float kx, float ky) {
     if (kx == 1 && ky == 1) return r;
     float x0 = roundf((float)r.offset.x * kx), y0 = roundf((float)r.offset.y * ky);
     float x1 = roundf((float)(r.offset.x + (int64_t)r.extent.width) * kx), y1 = roundf((float)(r.offset.y + (int64_t)r.extent.height) * ky);
@@ -214,7 +215,7 @@ static void before_draw(VkCommandBuffer cb) {
         s->vp_new = false;
     }
     if (s->sc_new) {
-        VkRect2D r = scaled_rect(s->sc, s->kx, s->ky);
+        VkRect2D r = vk_scaled_rect(s->sc, s->kx, s->ky);
         vkCmdSetScissor(cb, 0, 1, &r);
         s->sc_new = false;
     }
@@ -223,18 +224,26 @@ static void before_draw(VkCommandBuffer cb) {
 GUEST_VK("vkBeginCommandBuffer", g_vkBeginCommandBuffer) {
     VkCommandBuffer cb = A(VkCommandBuffer, 0);
     *cb_state(cb) = (CbState){.kx = 1, .ky = 1};
+    if (tape_on()) tape_begin(cb);
     c->x[0] = (uint32_t)vkBeginCommandBuffer(cb, A(const VkCommandBufferBeginInfo *, 1));
 }
 GUEST_VK("vkCmdBeginRenderPass", g_vkCmdBeginRenderPass) {
     VkCommandBuffer cb = A(VkCommandBuffer, 0);
     CbState *s = cb_state(cb);
     const VkRenderPassBeginInfo *bi = A(const VkRenderPassBeginInfo *, 1);
+    if (tape_on()) {
+        Op *o = tape_op(cb, OP_PASS);
+        o->pass.bi = *bi;
+        o->pass.bi.pNext = NULL, o->pass.bi.pClearValues = NULL;
+        if (o->pass.bi.clearValueCount > 4) o->pass.bi.clearValueCount = 4;
+        for (uint32_t i = 0; i < o->pass.bi.clearValueCount; i++) o->pass.clear[i] = bi->pClearValues[i];
+    }
     s->bi = *bi;
     s->bi.pNext = NULL, s->bi.clearValueCount = 0, s->bi.pClearValues = NULL;
     s->in_pass = true, s->suspended = false, s->query = false;
     VkRenderPassBeginInfo at = *bi;
     at.framebuffer = vk_scale_framebuffer(bi->framebuffer, &s->kx, &s->ky);
-    at.renderArea = scaled_rect(bi->renderArea, s->kx, s->ky);
+    at.renderArea = vk_scaled_rect(bi->renderArea, s->kx, s->ky);
     s->bi.framebuffer = at.framebuffer, s->bi.renderArea = at.renderArea;
     s->vp_new = s->vp_set, s->sc_new = s->sc_set;
     n_passes++;
@@ -252,6 +261,7 @@ GUEST_VK("vkCmdBeginRenderPass", g_vkCmdBeginRenderPass) {
 GUEST_VK("vkCmdEndRenderPass", g_vkCmdEndRenderPass) {
     VkCommandBuffer cb = A(VkCommandBuffer, 0);
     CbState *s = cb_state(cb);
+    if (tape_on()) tape_op(cb, OP_END);
     if (s->in_pass && !s->suspended) {
         vkCmdEndRenderPass(cb);
         vk_full_barrier(cb);  // (what it drew, read by what comes next: the layouts' transitions used to order them)
@@ -262,13 +272,68 @@ GUEST_VK("vkCmdDraw", g_vkCmdDraw) {
     VkCommandBuffer cb = A(VkCommandBuffer, 0);
     before_draw(cb);
     if (listing()) list_draws++, list_verts += A(uint32_t, 1);
+    if (tape_on()) {
+        Op *o = tape_op(cb, OP_DRAW);
+        o->draw.count = A(uint32_t, 1), o->draw.instances = A(uint32_t, 2), o->draw.first = A(uint32_t, 3), o->draw.first_instance = A(uint32_t, 4), o->draw.base = 0;
+    }
     vkCmdDraw(cb, A(uint32_t, 1), A(uint32_t, 2), A(uint32_t, 3), A(uint32_t, 4));
 }
 GUEST_VK("vkCmdDrawIndexed", g_vkCmdDrawIndexed) {
     VkCommandBuffer cb = A(VkCommandBuffer, 0);
     before_draw(cb);
     if (listing()) list_draws++, list_verts += A(uint32_t, 1);
+    if (tape_on()) {
+        Op *o = tape_op(cb, OP_DRAW_INDEXED);
+        o->draw.count = A(uint32_t, 1), o->draw.instances = A(uint32_t, 2), o->draw.first = A(uint32_t, 3), o->draw.base = (int32_t)c->x[4], o->draw.first_instance = A(uint32_t, 5);
+    }
     vkCmdDrawIndexed(cb, A(uint32_t, 1), A(uint32_t, 2), A(uint32_t, 3), (int32_t)c->x[4], A(uint32_t, 5));
+}
+GUEST_VK("vkCmdBindPipeline", g_vkCmdBindPipeline) {
+    VkCommandBuffer cb = A(VkCommandBuffer, 0);
+    if (tape_on()) tape_op(cb, OP_PIPE)->pipe = A(VkPipeline, 2);
+    vkCmdBindPipeline(cb, A(VkPipelineBindPoint, 1), A(VkPipeline, 2));
+}
+GUEST_VK("vkCmdBindDescriptorSets", g_vkCmdBindDescriptorSets) {
+    VkCommandBuffer cb = A(VkCommandBuffer, 0);
+    uint32_t n = A(uint32_t, 4);
+    if (tape_on()) {
+        if (n > 4 || A(uint32_t, 6)) FATAL("%u descriptor sets bound at once, %u offsets\n", n, A(uint32_t, 6));
+        Op *o = tape_op(cb, OP_SETS);
+        o->sets.first = A(uint32_t, 3), o->sets.n = n;
+        for (uint32_t i = 0; i < n; i++) o->sets.set[i] = tape_set_copy(cb, A(const VkDescriptorSet *, 5)[i]);
+    }
+    vkCmdBindDescriptorSets(cb, A(VkPipelineBindPoint, 1), A(VkPipelineLayout, 2), A(uint32_t, 3), n, A(const VkDescriptorSet *, 5), A(uint32_t, 6),
+                            A(const uint32_t *, 7));
+}
+GUEST_VK("vkCmdBindIndexBuffer", g_vkCmdBindIndexBuffer) {
+    VkCommandBuffer cb = A(VkCommandBuffer, 0);
+    if (tape_on()) {
+        Op *o = tape_op(cb, OP_INDEX);
+        o->index.buf = A(VkBuffer, 1), o->index.at = c->x[2], o->index.type = A(VkIndexType, 3);
+    }
+    vkCmdBindIndexBuffer(cb, A(VkBuffer, 1), c->x[2], A(VkIndexType, 3));
+}
+GUEST_VK("vkCmdBindVertexBuffers", g_vkCmdBindVertexBuffers) {
+    VkCommandBuffer cb = A(VkCommandBuffer, 0);
+    uint32_t n = A(uint32_t, 2);
+    if (tape_on()) {
+        if (n > 8) FATAL("%u vertex buffers bound at once\n", n);
+        Op *o = tape_op(cb, OP_VERTS);
+        o->verts.first = A(uint32_t, 1), o->verts.n = n;
+        for (uint32_t i = 0; i < n; i++) o->verts.buf[i] = A(const VkBuffer *, 3)[i], o->verts.at[i] = A(const VkDeviceSize *, 4)[i];
+    }
+    vkCmdBindVertexBuffers(cb, A(uint32_t, 1), n, A(const VkBuffer *, 3), A(const VkDeviceSize *, 4));
+}
+GUEST_VK("vkCmdPushConstants", g_vkCmdPushConstants) {
+    VkCommandBuffer cb = A(VkCommandBuffer, 0);
+    uint32_t n = A(uint32_t, 4);
+    if (tape_on()) {
+        if (n > 128) FATAL("%u bytes of push constants\n", n);
+        Op *o = tape_op(cb, OP_PUSH);
+        o->push.layout = A(VkPipelineLayout, 1), o->push.stages = A(VkShaderStageFlags, 2), o->push.at = A(uint32_t, 3), o->push.n = n;
+        memcpy(o->push.data, A(const void *, 5), n);
+    }
+    vkCmdPushConstants(cb, A(VkPipelineLayout, 1), A(VkShaderStageFlags, 2), A(uint32_t, 3), n, A(const void *, 5));
 }
 
 GUEST_VK("vkCmdSetViewport", g_vkCmdSetViewport) {
@@ -279,6 +344,7 @@ GUEST_VK("vkCmdSetViewport", g_vkCmdSetViewport) {
         if (memcmp(&was, v, sizeof was)) LOG("[frame]     viewport %g,%g %gx%g depth %g..%g\n", v->x, v->y, v->width, v->height, v->minDepth, v->maxDepth);
         was = *v;
     }
+    if (tape_on()) tape_op(A(VkCommandBuffer, 0), OP_VIEW)->view = *v;
     CbState *s = cb_state(A(VkCommandBuffer, 0));
     s->vp = *v, s->vp_set = s->vp_new = true;
 }
@@ -289,6 +355,7 @@ GUEST_VK("vkCmdSetScissor", g_vkCmdSetScissor) {
         if (memcmp(&was, r, sizeof was)) list_flush(), LOG("[frame]     scissor %d,%d %ux%u\n", r->offset.x, r->offset.y, r->extent.width, r->extent.height);
         was = *r;
     }
+    if (tape_on()) tape_op(A(VkCommandBuffer, 0), OP_SCISSOR)->scissor = *r;
     CbState *s = cb_state(A(VkCommandBuffer, 0));
     s->sc = *r, s->sc_set = s->sc_new = true;
 }
@@ -323,6 +390,10 @@ GUEST_VK("vkCmdCopyImage", g_vkCmdCopyImage) {
         LOG("[frame]   copy %s -> %s, %ux%u at %d,%d -> %d,%d\n", img_name(c->x[1], b1, sizeof b1), img_name(c->x[3], b2, sizeof b2), r->extent.width,
             r->extent.height, r->srcOffset.x, r->srcOffset.y, r->dstOffset.x, r->dstOffset.y);
     }
+    if (tape_on()) {
+        Op *o = tape_op(cb, OP_COPY);
+        o->copy.from = A(VkImage, 1), o->copy.to = A(VkImage, 3), o->copy.r = *A(const VkImageCopy *, 6);
+    }
     vk_scale_copy_from(cb, A(VkImage, 1));
     vkCmdCopyImage(cb, A(VkImage, 1), GENERAL, A(VkImage, 3), GENERAL, A(uint32_t, 5), A(const VkImageCopy *, 6));
     vk_scale_copy_to(cb, A(VkImage, 3));
@@ -355,6 +426,7 @@ GUEST_VK("vkCmdPipelineBarrier", g_vkCmdPipelineBarrier) {
     VkImageMemoryBarrier b[32];
     outside(cb);
     VkPipelineStageFlags src = A(uint32_t, 1) | VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, dst = A(uint32_t, 2) | VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    if (tape_on()) tape_op(cb, OP_BARRIER);
     uint32_t done = 0;
     do {
         uint32_t k = n - done < 32 ? n - done : 32;
@@ -385,8 +457,13 @@ GUEST_VK("vkUpdateDescriptorSets", g_vkUpdateDescriptorSets) {
     static __thread uint32_t wcap, icap;
 #define HAS_IMAGES(t) ((t) == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER || (t) == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE || \
                        (t) == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE || (t) == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)
-    for (uint32_t i = 0; i < n; i++)
+    {   // (always: the frames in between may be turned on at any time, and a set is a copy of one before it)
+        for (uint32_t i = 0; i < n; i++) tape_set_write(&w[i]);
+        for (uint32_t i = 0; i < A(uint32_t, 3); i++) tape_set_copied(&A(const VkCopyDescriptorSet *, 4)[i]);
+    }
+    for (uint32_t i = 0; i < n; i++) {
         if (HAS_IMAGES(w[i].descriptorType)) ni += w[i].descriptorCount;
+    }
     if (n > wcap) wb = realloc(wb, (wcap = n + 64) * sizeof *wb);
     if (ni > icap) ib = realloc(ib, (icap = ni + 64) * sizeof *ib);
     if ((n && !wb) || (ni && !ib)) FATAL("out of memory\n");
