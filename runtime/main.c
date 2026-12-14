@@ -262,6 +262,11 @@ int main(int argc, char **argv) {
     skip_launcher = true;  // (for now: the start screen's setup builds the game code, which a phone can't)
 #endif
     rt_paths_init();  // the data root becomes the working directory (runtime/paths.h)
+    if (skip_launcher && !getenv("LARECOMP_GAME") && !options.root[0]) {  // (--play: the game played last)
+        settings_load();
+        if (g_settings.last_game) game_select("smg2");
+        snprintf(game_root, sizeof game_root, "extracted/%s", game_info()->id);
+    }
     if (!options.prepare)  // (the session log's start: runtime/log.c)
         log_start_lines(skip_launcher ? "straight into the game (--play: no start screen)" : "at the start screen");
     if (options.prepare) {

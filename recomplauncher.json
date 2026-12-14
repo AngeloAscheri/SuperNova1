@@ -1,0 +1,213 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "NovaRecomp",
+  "repo": "gminustwo/novarecomp",
+  "inputs": [
+    {
+      "id": "base",
+      "label": "Super Mario Galaxy and / or Super Mario Galaxy 2 v1.2.0: a folder with the extracted exefs + romfs (or one with both games' folders)",
+      "role": "game",
+      "formats": [
+        {
+          "type": "folder"
+        }
+      ]
+    }
+  ],
+  "prepare": {
+    "program": [
+      "novarecomp.exe",
+      "NovaRecomp.AppImage"
+    ],
+    "args": [
+      "--prepare",
+      "--game={input:base}",
+      "--done={data}/novarecomp.prepared"
+    ],
+    "label": "Preparing Super Mario Galaxy",
+    "done": [
+      "{data}/novarecomp.prepared"
+    ]
+  },
+  "start": {
+    "program": [
+      "novarecomp.exe",
+      "NovaRecomp.AppImage"
+    ],
+    "args": []
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{install}/user/novarecomp.ini",
+          "if": "{install}/novarecomp.exe"
+        },
+        {
+          "path": "{local}/novarecomp/user/novarecomp.ini"
+        }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen",
+      "label": "Full screen",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "fullscreen": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "fullscreen": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "fullscreen": "0"
+      }
+    },
+    {
+      "id": "frame_rate",
+      "label": "Frame rate",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "60 fps",
+          "set": {
+            "frame_rate": "60"
+          }
+        },
+        {
+          "label": "90 fps",
+          "set": {
+            "frame_rate": "90"
+          }
+        },
+        {
+          "label": "120 fps",
+          "set": {
+            "frame_rate": "120"
+          }
+        },
+        {
+          "label": "144 fps",
+          "set": {
+            "frame_rate": "144"
+          }
+        },
+        {
+          "label": "165 fps",
+          "set": {
+            "frame_rate": "165"
+          }
+        },
+        {
+          "label": "240 fps",
+          "set": {
+            "frame_rate": "240"
+          }
+        }
+      ],
+      "defaults": {
+        "frame_rate": "60"
+      }
+    },
+    {
+      "id": "aspect",
+      "label": "Picture shape",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "As wide as the window",
+          "set": {
+            "aspect": "unlocked"
+          }
+        },
+        {
+          "label": "16:9",
+          "set": {
+            "aspect": "original"
+          }
+        }
+      ],
+      "defaults": {
+        "aspect": "unlocked"
+      }
+    },
+    {
+      "id": "show_fps",
+      "label": "Show the frame rate",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "show_fps": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "show_fps": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "show_fps": "0"
+      }
+    },
+    {
+      "id": "stick_pointer",
+      "label": "Star Pointer on the left stick",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "stick_pointer": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "stick_pointer": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "stick_pointer": "1"
+      }
+    },
+    {
+      "id": "rumble",
+      "label": "Rumble",
+      "group": "Controls",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "rumble": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "rumble": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "rumble": "1"
+      }
+    }
+  ]
+}
