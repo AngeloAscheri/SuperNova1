@@ -391,7 +391,7 @@ void rows(const std::string &id, Box b, const std::vector<Row> &list) {
         Box q = {b.x, y + 4, b.w, height - 8};
         const bool on = !r.enabled || r.enabled(), shown = q.y + q.h > v.y + 2 && q.y < v.y + v.h - 2, moved = mouse.moved, clicked = mouse.clicked;
         if (!shown) mouse.moved = mouse.clicked = false;  // (out of sight: not under the mouse)
-        Item it = item(id + "/" + r.name, q, (bool)r.step);
+        Item it = item(id + "/" + r.id + r.name, q, (bool)r.step);
         if (!shown) mouse.moved = moved, mouse.clicked = clicked;
         if (it.lit) {
             help = r.help;

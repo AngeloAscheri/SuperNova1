@@ -55,6 +55,31 @@ static uint32_t bytes_new(Tape *t, uint32_t n) {  // (offset 0: none)
     t->used = at + ((n + 15) & ~15u);
     return at;
 }
+bool tape_set_movie(const GuestSet *s) {
+    for (int b = 0; b < SET_BINDINGS; b++) {
+        if (s->b[b].type != VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) continue;
+        for (uint32_t i = 0; i < s->b[b].count; i++) {
+            const GuestView *v = s->b[b].img[i].imageView ? vk_guest_get((uint64_t)s->b[b].img[i].imageView) : NULL;
+            const GuestImage *g = v ? v->img : NULL;
+            if (g && g->format == VK_FORMAT_R8_UNORM && g->w >= 1280 && g->w * 9 == g->h * 16) return true;
+        }
+    }
+    return false;
+}
+VkViewport tape_movie_view(VkViewport v) {
+    extern float picture_shape(void);  // runtime/hle/picture.c
+    float w = v.width / picture_shape();
+    v.x += (v.width - w) / 2, v.width = w;
+    return v;
+}
+void tape_movie_sides(VkCommandBuffer cb, VkViewport all, VkViewport movie) {
+    int32_t x0 = (int32_t)all.x, x1 = (int32_t)(movie.x + 0.5f), x2 = (int32_t)(movie.x + movie.width + 0.5f), x3 = (int32_t)(all.x + all.width + 0.5f);
+    if (x1 <= x0 || x3 <= x2) return;
+    VkClearAttachment a = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .clearValue.color.float32 = {0, 0, 0, 1}};
+    VkClearRect r[2] = {{{{x0, (int32_t)all.y}, {(uint32_t)(x1 - x0), (uint32_t)(all.height + 0.5f)}}, 0, 1},
+                        {{{x2, (int32_t)all.y}, {(uint32_t)(x3 - x2), (uint32_t)(all.height + 0.5f)}}, 0, 1}};
+    vkCmdClearAttachments(cb, 1, &a, 2, r);
+}
 uint32_t tape_set_copy(VkCommandBuffer cb, VkDescriptorSet set) {
     const GuestSet *s = set ? vk_guest_get((uint64_t)set) : NULL;
     if (!s || !s->layout) return 0;
@@ -63,7 +88,7 @@ uint32_t tape_set_copy(VkCommandBuffer cb, VkDescriptorSet set) {
     Tape *t = tape_of(cb);
     uint32_t at = bytes_new(t, (uint32_t)(sizeof(SetCopy) + n * sizeof(SetEntry)));
     SetCopy *c = (SetCopy *)(t->bytes + at);
-    c->layout = s->layout, c->n = n, n = 0;
+    c->layout = s->layout, c->n = n, c->movie = tape_set_movie(s), n = 0;
     for (int b = 0; b < SET_BINDINGS; b++)
         for (uint32_t i = 0; i < s->b[b].count; i++) {
             SetEntry *e = &c->e[n++];

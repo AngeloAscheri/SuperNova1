@@ -91,9 +91,34 @@ def full_resolution(gen, a):
 # each frame by how long the GPU took, and at most what ScreenResolutionInfo.txt or a cutscene says
 RESOLUTION = {'smg1': {0x4a8e0: full_resolution}, 'smg2': {0x98e10: full_resolution}}
 
+def unless(fn):
+    """The instruction (a call), unless the runtime's fn() says not to"""
+    return lambda gen, a: f'{{ extern uint32_t {fn}(void); if (!{fn}()) {{ {own(gen, a)} }} }}'
+
+
+# ---- (test) LARECOMP_WARP (runtime/hle/game.c): another galaxy than the one a new file starts in
+WARP = {'smg1': {0x25fb38: unless('rt_no_prologue')}}
+
+def after(fn, *regs):
+    """The instruction, then the runtime's fn(registers)"""
+    args = ', '.join(f'c->x[{r}]' if r != 'sp' else 'c->sp' for r in regs)
+    return lambda gen, a: own(gen, a) + f' {{ extern void {fn}({", ".join(["uint64_t"] * len(regs))}); {fn}({args}); }}'
+
+
+# ---- Steering by tilting the controller, with the left stick (runtime/hle/motion.c)
+TILT = {
+    'smg1': {
+        0x48bc10: after('rt_ball_tilt', 20, 19),    # SphereAccelSensorController::clacXY: both results stored
+        0x491698: after('rt_ray_tilt', 'sp'),       # SurfRay::updateRotate: the controller's acceleration just read
+        0x485c40: after('rt_ray_tutorial', 19),     # SurfRayTutorial::update
+        0x48c368: after('rt_ball_tutorial', 19),    # TamakoroTutorial::control
+    },
+    'smg2': {0x315e48: after('rt_ball_tilt', 20, 19)},
+}
+
 GAMES = {  # main's build id (its first digits) -> its tables
-    '0b4724e22d51a00b': [PICTURE['smg1'], RESOLUTION['smg1']],
-    'c3225b609ad4f3ba': [PICTURE['smg2'], RESOLUTION['smg2']],
+    '0b4724e22d51a00b': [PICTURE['smg1'], RESOLUTION['smg1'], WARP['smg1'], TILT['smg1']],
+    'c3225b609ad4f3ba': [PICTURE['smg2'], RESOLUTION['smg2'], TILT['smg2']],
 }
 
 

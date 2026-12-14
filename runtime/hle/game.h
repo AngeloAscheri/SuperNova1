@@ -12,3 +12,4 @@ typedef struct {
 
 const GameInfo *game_info(void);
 bool game_select(const char *id);  // "smg1" / "smg2" (before the boot); false: neither
+int game_tilts(void);  // the stage has something steered by tilting the controller

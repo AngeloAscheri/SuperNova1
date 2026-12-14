@@ -10,7 +10,7 @@
 #   tools/run_game.ps1 intro 300 "LARECOMP_INPUT=$in" LARECOMP_DEBUG_FRAME=9000 LARECOMP_WINDOW_SHOT=9005 LARECOMP_EXIT_AFTER_SHOT=1
 param([string]$Log, [int]$Seconds, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Vars)
 $root = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $root "build\novarecomp.exe"
+$exe = if ($env:NOVA_EXE) { $env:NOVA_EXE } else { Join-Path $root "build\novarecomp.exe" }  # (NOVA_EXE: a copy, for long runs beside new builds)
 # (the variables are the PowerShell session's: put back as they were once the run ends - left set, one run's switches
 # carried into the next run started from the same session)
 $saved = @{}

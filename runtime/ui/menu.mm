@@ -10,6 +10,7 @@
 #include "ui.h"
 extern "C" {
 #include "../hle/game.h"
+#include "../input_bind.h"
 #include "../log.h"
 #include "../platform.h"
 #include "../rt.h"
@@ -127,6 +128,9 @@ static Page controls(bool) {
     Row speed = slider("Pointer speed", "How fast the stick moves it.", &g_settings.stick_pointer_speed, 25, 400, 25, percent);
     speed.enabled = [] { return g_settings.stick_pointer; };
     p.rows.push_back(speed);
+    p.rows.push_back(choice("Tilt with the left stick", "A ray, a star ball or a glider is steered by tilting the controller. The left stick does it instead: "
+                            "by itself where the controller has no gyro, or always.", {"Without a gyro", "Always", "Never"},
+                            [] { return g_settings.stick_tilt; }, [](int i) { g_settings.stick_tilt = i; }));
     p.rows.push_back(toggle("Motion controls", "The controller's gyro points, tilts and spins, as a Joy-Con's does. Off if it drifts or the controller lies on a table.", &g_settings.gyro));
     p.rows.push_back(heading("Controller"));
     p.rows.push_back(choice("Face buttons", "By their labels: A is A wherever it is. As on a Switch: by place, A on the right. Xbox: A at the bottom.",
@@ -137,6 +141,39 @@ static Page controls(bool) {
     Row strength = slider("Rumble strength", "", &g_settings.rumble_strength, 0, RUMBLE_STRENGTH_MAX, 0.1f, share);
     strength.enabled = [] { return g_settings.rumble; };
     p.rows.push_back(strength);
+    return p;
+}
+// Each of the Switch's buttons: what it does in Galaxy, and what it's on here. OK on one waits for the new button or key
+static Page buttons(bool) {
+    static const int pad[] = {BIND_A, BIND_B, BIND_Y, BIND_X, BIND_ZL, BIND_ZR, BIND_R, BIND_L, BIND_PLUS, BIND_MINUS};
+    static const int keys[] = {BIND_A, BIND_B, BIND_Y, BIND_ZL, BIND_ZR, BIND_R, BIND_L, BIND_PLUS, BIND_MINUS, BIND_LS_UP, BIND_LS_DOWN, BIND_LS_LEFT, BIND_LS_RIGHT,
+                               BIND_RS_UP, BIND_RS_DOWN, BIND_RS_LEFT, BIND_RS_RIGHT};
+    Page p;
+    p.name = "Buttons";
+    auto row = [](int dev, int slot) {
+        Row r;
+        std::string what = bind_input_action(slot), name = bind_input_name(slot);
+        r.id = dev == BIND_DEV_PAD ? "pad " : "key ";
+        r.name = what.empty() ? name : what;
+        if (dev == BIND_DEV_KEY && slot >= BIND_LS_UP) r.name = name;
+        else if (!what.empty()) r.name += "  (" + name + ")";
+        r.help = dev == BIND_DEV_PAD ? "OK, then press the controller's button for it. One that's taken changes places with it."
+                                     : "OK, then press the key or mouse button for it. One that's taken changes places with it.";
+        r.value = [dev, slot] {
+            int d, s, ms;
+            char b[120];
+            if (bind_capture_active(&d, &s, &ms) && d == dev && s == slot) return std::string("Press it now ") + num((ms + 999) / 1000);
+            return std::string(dev == BIND_DEV_PAD ? bind_pad_label(g_bind_pad[slot], bind_label_family()) : bind_key_combo_name(slot, b, sizeof b));
+        };
+        r.choose = [dev, slot] { bind_capture_begin(dev, slot); };
+        return r;
+    };
+    p.rows.push_back(heading("Controller"));
+    for (int s : pad) p.rows.push_back(row(BIND_DEV_PAD, s));
+    p.rows.push_back(action("The controller's as they were", "All its buttons back to where NovaRecomp has them.", [] { bind_reset(BIND_DEV_PAD), changed(); }));
+    p.rows.push_back(heading("Keyboard and mouse"));
+    for (int s : keys) p.rows.push_back(row(BIND_DEV_KEY, s));
+    p.rows.push_back(action("The keyboard's as they were", "All its keys back to where NovaRecomp has them.", [] { bind_reset(BIND_DEV_KEY), changed(); }));
     return p;
 }
 static Page sound(bool) {
@@ -162,7 +199,7 @@ static Page game_page(bool in_game) {
     }
     return p;
 }
-std::vector<Page> settings_pages(bool in_game) { return {video(in_game), controls(in_game), sound(in_game), game_page(in_game)}; }
+std::vector<Page> settings_pages(bool in_game) { return {video(in_game), controls(in_game), buttons(in_game), sound(in_game), game_page(in_game)}; }
 
 static int tab;
 bool settings_draw(Box b, bool in_game) {
@@ -182,7 +219,16 @@ bool settings_draw(Box b, bool in_game) {
     const Page &p = pages[(size_t)tab];
     rows("page/" + p.name, {b.x + 50, b.y + 118, b.w - 112, b.h - 138}, p.rows);
     if (focused(""))  // (a new page: its first row)
-        for (auto &r : p.rows) if (!r.heading) { focus("page/" + p.name + "/" + r.name); break; }
+        for (auto &r : p.rows) if (!r.heading) { focus("page/" + p.name + "/" + r.id + r.name); break; }
+    {   // (a button set: kept)
+        static int last;
+        int d, s, o, serial;
+        int r = bind_last_result(&d, &s, &o, &serial);
+        if (serial != last && (r == 1 || r == 2)) changed();
+        last = serial;
+        int ms;
+        if (bind_capture_active(&d, &s, &ms)) return true;
+    }
     return !pressed(BACK);
 }
 
@@ -208,10 +254,13 @@ extern "C" bool menu_handle_event(const SDL_Event *e) {
         const bool down = e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
         if (e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK) back_down = down;
         if (e->gbutton.button == SDL_GAMEPAD_BUTTON_START) start_down = down;
+        int cd, cs, cm;
+        if (bind_capture_active(&cd, &cs, &cm)) return bind_capture_event(e);
         if (down && back_down && start_down) { set_open(!open_now); return open_now; }
         if (open_now && down && e->gbutton.button == SDL_GAMEPAD_BUTTON_START) { set_open(false); return true; }
     }
     if (!open_now) return false;
+    if (bind_capture_event(e)) return true;
     if (ui::event(e)) {
         // (what's let go reaches the game too: it would hold the button else)
         return e->type != SDL_EVENT_KEY_UP && e->type != SDL_EVENT_GAMEPAD_BUTTON_UP && e->type != SDL_EVENT_GAMEPAD_AXIS_MOTION;
