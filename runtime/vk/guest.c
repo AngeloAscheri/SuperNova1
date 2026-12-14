@@ -314,7 +314,7 @@ GUEST_VK("vkDestroyImage", g_vkDestroyImage) {
     vk_guest_image_gone(A(VkImage, 1));
     GuestImage *g = A(VkImage, 1) ? vk_guest_take((uint64_t)A(VkImage, 1)) : NULL;
     if (g) vk_scale_image_gone(g), between_image_gone(g), vk_prompts_image_gone(g), free(g);
-    vkDestroyImage(g_vk.dev, A(VkImage, 1), NULL);
+    between_late(A(VkImage, 1), VK_NULL_HANDLE, VK_NULL_HANDLE);
 }
 PASS(vkGetImageMemoryRequirements, -1)
 PASS(vkGetImageMemoryRequirements2, -1)
@@ -342,7 +342,7 @@ GUEST_VK("vkDestroyImageView", g_vkDestroyImageView) {
     VkImageView v = A(VkImageView, 1);
     GuestView *g = v ? vk_guest_take((uint64_t)v) : NULL;
     if (g) vk_scale_view_gone(g), between_view_gone(g), free(g);
-    vkDestroyImageView(g_vk.dev, v, NULL);
+    between_late(VK_NULL_HANDLE, v, VK_NULL_HANDLE);
 }
 PASS(vkCreateSampler, 2)
 PASS(vkDestroySampler, 2)
@@ -453,7 +453,7 @@ GUEST_VK("vkDestroyFramebuffer", g_vkDestroyFramebuffer) {
     VkFramebuffer f = A(VkFramebuffer, 1);
     GuestFb *g = f ? vk_guest_take((uint64_t)f) : NULL;
     if (g) vk_scale_framebuffer_gone(g), between_framebuffer_gone(g), free(g);
-    vkDestroyFramebuffer(g_vk.dev, f, NULL);
+    between_late(VK_NULL_HANDLE, VK_NULL_HANDLE, f);
 }
 PASS(vkCreateQueryPool, 2)
 PASS(vkDestroyQueryPool, 2)
@@ -904,6 +904,7 @@ GUEST_VK("vkQueuePresentKHR", g_vkQueuePresentKHR) {
         vkQueueSubmit(g_vk.queue, 1, &si, VK_NULL_HANDLE);
         vk_queue_unlock();
     }
+    between_sweep();
     vk_prompts_frame();
     uint64_t due = pace_time(), tp = plat_now_ns();
     if (between_on() && !ENV("LARECOMP_UNCAPPED")) {

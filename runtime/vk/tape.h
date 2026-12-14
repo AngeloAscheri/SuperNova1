@@ -72,5 +72,7 @@ void between_frame(const Tape *t, VkFormat shown_format, const float *part, int 
 VkImageView between_picture(int i);
 void between_forget(void);
 void between_image_gone(GuestImage *g);
+void between_late(VkImage img, VkImageView view, VkFramebuffer fb);
+void between_sweep(void);  // (each frame)
 void between_view_gone(GuestView *v);
 void between_framebuffer_gone(GuestFb *f);

@@ -38,7 +38,7 @@ ZIG_TARGET=$ARCH-linux tools/fetch_zig.sh
 rm -rf "$APPDIR" && mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib"
 cp "$B/novarecomp" "$APPDIR/usr/bin/"
 llvm-strip --strip-debug "$APPDIR/usr/bin/novarecomp"  # (symbols stay: crash backtraces name functions)
-cp docs/icon/icon_1024.png "$APPDIR/usr/bin/icon.png"
+cp docs/icon/icon.png "$APPDIR/usr/bin/icon.png"
 cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$APPDIR/usr/bin/"  # (start screen font, OFL)
 cp third_party/fonts/Baloo2/OFL.txt "$APPDIR/usr/bin/Baloo2-OFL.txt"
 cp README.md LICENSE "$APPDIR/usr/bin/"  # (licenses and source links of the bundled components: README "License")
@@ -50,7 +50,7 @@ cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gameli
 cp tools/linux/AppRun "$APPDIR/" && chmod +x "$APPDIR/AppRun"
 [ ! -f recomplauncher.json ] || cp recomplauncher.json "$APPDIR/recomplauncher.json"  # (the launcher reads it from the image; none yet)
 cp tools/linux/novarecomp.desktop "$APPDIR/"
-cp docs/icon/icon_1024.png "$APPDIR/novarecomp.png" && ln -sf novarecomp.png "$APPDIR/.DirIcon"
+cp docs/icon/icon.png "$APPDIR/novarecomp.png" && ln -sf novarecomp.png "$APPDIR/.DirIcon"
 
 # libraries: what novarecomp needs (DT_NEEDED, recursively) that deps/ provides; anything else must be a system one
 needed() { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; }

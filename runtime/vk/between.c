@@ -568,14 +568,17 @@ static void drop(VkImage img, VkDeviceMemory mem, VkImageView view, VkFramebuffe
     gone[ngone++] = (Gone){img, mem, view, fb, renderer_present_count()};
     pthread_mutex_unlock(&gone_lock);
 }
-static void sweep(void) {
+// What the game is done with, the pictures in between may still be drawing with: gone a few frames later
+void between_late(VkImage img, VkImageView view, VkFramebuffer fb) { drop(img, VK_NULL_HANDLE, view, fb); }
+void between_sweep(void) {
     pthread_mutex_lock(&gone_lock);
     for (uint32_t i = 0; i < ngone;) {
         Gone *g = &gone[i];
         if (renderer_present_count() < g->frame + 8) { i++; continue; }
         if (g->fb) vkDestroyFramebuffer(g_vk.dev, g->fb, NULL);
         if (g->view) vkDestroyImageView(g_vk.dev, g->view, NULL);
-        if (g->img) vkDestroyImage(g_vk.dev, g->img, NULL), vkFreeMemory(g_vk.dev, g->mem, NULL);
+        if (g->img) vkDestroyImage(g_vk.dev, g->img, NULL);
+        if (g->mem) vkFreeMemory(g_vk.dev, g->mem, NULL);
         *g = gone[--ngone];
     }
     pthread_mutex_unlock(&gone_lock);
@@ -841,7 +844,6 @@ void between_frame(const Tape *t, VkFormat shown_format, const float *part, int 
     }
     uint64_t t1 = plat_now_ns();
     for (int i = 0; i < n; i++) out[i] = -1;
-    sweep();
     // the game fills this frame's buffers again two frames on: what we draw from them is done by then
     Replayer *last = &slots[slot];
     if (last->busy) {
