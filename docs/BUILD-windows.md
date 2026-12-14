@@ -3,9 +3,6 @@
 Super Mario Galaxy and Super Mario Galaxy 2 (the Nintendo Switch versions, both v1.2.0), recompiled to run as a PC
 program. You need your own copies of the games: nothing of them is in this repository.
 
-Status: both games start; Super Mario Galaxy plays from its file select into the Star Festival and the prologue.
-There is no start screen, in-game menu or release yet.
-
 ## One-time setup
 Run in PowerShell from the repo root:
 
@@ -24,7 +21,7 @@ Each game's extracted `exefs` and `romfs` (its update applied) go in a folder of
 From an MSYS2 UCRT64 shell, or Git Bash with MSYS2 first on PATH:
 
     export PATH="/c/msys64/ucrt64/bin:/c/msys64/usr/bin:$PATH"
-    make gen        # once: both games' code to C, from extracted/<game>/exefs (half a minute)
+    make gen        # once, and after changes to tools/: both games' code to C, from extracted/<game>/exefs (half a minute)
     make -j         # -> build/novarecomp.exe, build/smg1/novagame.dll and build/smg2/novagame.dll
 
 ## Run
@@ -35,20 +32,21 @@ From a shell with `C:\msys64\ucrt64\bin` on PATH, in the repo root:
 The first start builds the game's 4500 to 6000 graphics pipelines (about half a minute); later ones take them from
 `cache/`. Saves are in `user/save/<game>`, logs in `user/logs`.
 
-## The Star Pointer
-The games' pointer is the controller's gyro. With a stick too, and without any gyro: hold R and the left stick moves it
-(Mario stands still meanwhile); tap R and it's back in the middle. `user/novarecomp.ini`: `stick_pointer = 0` turns that
-off, `stick_pointer_speed` (25 to 400 percent) sets its speed. `LARECOMP_LOG_POINTER=1` logs where it is.
-
 ## How it's put together
 - `tools/gen.py` turns the AArch64 code of `main` (the game) and `sdk` (Nintendo's SDK) into C. The other modules
   aren't used: the movie library is FFmpeg (`runtime/hle/movie.c`), the Vulkan driver the PC's.
 - `main` is Galaxy's own code built for the Switch, with Hagi, Nintendo's library for running Wii software, for the
   Wii's graphics and sound. Hagi draws with Vulkan, so there's no console GPU to translate: `runtime/vk/guest.c` and
   `guest_cmd.c` give the game the PC's Vulkan, made valid where the console's driver was lenient.
+- `tools/patches.py` changes single instructions of the games as they're turned into C: the picture's width, steering with the
+  stick, skipping cutscenes, cheats. Their counterparts are in `runtime/hle`.
+- More than 60 pictures a second: `runtime/vk/tape.c` records what each frame of the game's draws, `runtime/vk/between.c`
+  draws it again with everything part of the way from the frame before.
 - `main` has 3 GB of zeroed memory (the Wii's, and Hagi's buffers): it sits above everything else (`runtime/rt.h`).
 
 ## Tests
 - `tools/run_game.ps1 <log> <seconds> LARECOMP_GAME=smg1 LARECOMP_HIDDEN=1 LARECOMP_NO_AUDIO=1 ...`: a hidden, muted run.
 - `LARECOMP_VK_VALIDATION=1` with `VK_ADD_LAYER_PATH=C:\msys64\ucrt64\bin`: the Khronos validation layer.
   `LARECOMP_GPU=1`: the second GPU. `LARECOMP_VK_TRACE=1` or `2`: what the game asks of Vulkan.
+- `LARECOMP_WARP=<stage>:<star>`: another galaxy in place of the first one a file goes to, e.g. `EggStarGalaxy:1`.
+- `LARECOMP_INPUT`, `LARECOMP_HOST_INPUT`: scripted input (`runtime/hle/input.c`); `LARECOMP_SHOT_AT=<frame>,...`: pictures.
