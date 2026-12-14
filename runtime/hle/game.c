@@ -56,10 +56,41 @@ bool game_where(char scene[33], char stage[33], int *scenario) {
     }
     return false;
 }
+// (test) LARECOMP_WARP=<stage>:<star>: that galaxy in place of the first one the game goes to from a file. What's next
+// stands behind what's running in the scene controller for some frames, as it's about to be loaded
+static void warp(void) {
+    static int state;  // 0: not read yet, 1: waiting, 2: done or none
+    static char to[40];
+    static int star = 1;
+    if (!state) {
+        const char *e = getenv("LARECOMP_WARP");
+        state = e && sscanf(e, "%39[^:]:%d", to, &star) >= 1 ? 1 : 2;
+    }
+    if (state != 1) return;
+    for (size_t i = 0; i < sizeof k_system / sizeof k_system[0]; i++) {
+        if (strcmp(k_system[i].game, game_info()->id)) continue;
+        uint64_t sys = *(const uint64_t *)(uintptr_t)k_system[i].system, ctl = sys > GUEST_LO && sys < GUEST_HI - 0x100 ? *(const uint64_t *)(uintptr_t)(sys + 0x48) : 0;
+        if (ctl < GUEST_LO || ctl > GUEST_HI - 0x400) return;
+        const uint64_t len = (uint64_t)k_system[i].name;
+        for (uint64_t o = len * 2; o < 0x200; o += 8) {
+            char s[33];
+            if (!name_at(ctl + o, s) || strlen(s) < 8 || strcmp(s + strlen(s) - 6, "Galaxy")) continue;
+            LOG("[state] warp: %s (next, at +%llx, star %d) -> %s star %d\n", s, (unsigned long long)o, *(int *)(uintptr_t)(ctl + o + len), to, star);
+            snprintf((char *)(uintptr_t)(ctl + o), len, "%s", to);
+            ((int *)(uintptr_t)(ctl + o + len))[0] = star;
+            ((int *)(uintptr_t)(ctl + o + len))[1] = star;
+            state = 2;
+            return;
+        }
+    }
+}
+// (tools/patches.py: the storybook a new file starts with is only in the castle's garden)
+uint32_t rt_no_prologue(void) { return getenv("LARECOMP_WARP") != NULL; }
 void game_note_place(void) {  // (each presented frame: the log says where the player goes)
     static char was[80];
     char scene[33], stage[33], now[80];
     int n;
+    warp();
     if (!game_where(scene, stage, &n)) return;
     snprintf(now, sizeof now, "%s%s%s", scene, stage[0] ? ", " : "", stage);
     if (n > 0 && n < 20) snprintf(now + strlen(now), sizeof now - strlen(now), ", star %d", n);

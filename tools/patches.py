@@ -91,8 +91,16 @@ def full_resolution(gen, a):
 # each frame by how long the GPU took, and at most what ScreenResolutionInfo.txt or a cutscene says
 RESOLUTION = {'smg1': {0x4a8e0: full_resolution}, 'smg2': {0x98e10: full_resolution}}
 
+def unless(fn):
+    """The instruction (a call), unless the runtime's fn() says not to"""
+    return lambda gen, a: f'{{ extern uint32_t {fn}(void); if (!{fn}()) {{ {own(gen, a)} }} }}'
+
+
+# ---- (test) LARECOMP_WARP (runtime/hle/game.c): another galaxy than the one a new file starts in
+WARP = {'smg1': {0x25fb38: unless('rt_no_prologue')}}
+
 GAMES = {  # main's build id (its first digits) -> its tables
-    '0b4724e22d51a00b': [PICTURE['smg1'], RESOLUTION['smg1']],
+    '0b4724e22d51a00b': [PICTURE['smg1'], RESOLUTION['smg1'], WARP['smg1']],
     'c3225b609ad4f3ba': [PICTURE['smg2'], RESOLUTION['smg2']],
 }
 
