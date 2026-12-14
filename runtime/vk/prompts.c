@@ -2,7 +2,7 @@
 // the same in all languages; its sheets reach the GPU as textures of 256 x 256, nine icons each. The sheets with buttons
 // are known by their contents, and their buttons' places get the icon of what the player has that button on: the game's
 // own where it has one, else one drawn in its style - white with a black rim, the sign gray. Again whenever the
-// controller, the bindings or the setting change.
+// controller, the bindings or the setting change. The A that waits in a corner of what someone says is a picture of its own.
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,8 +39,12 @@ static const struct { uint64_t hash; uint8_t game, sheet; } k_sheets[] = {
     {0x41e5eae1d95cf8c9, 0, 1}, {0xd62c8937ab1261c9, 2, 2}, {0x9233de51e2b47acc, 2, 4}, {0x1961b9c2795eb431, 0, 7}, {0xe8405fc0e327ae72, 0, 8},
     {0x487ded2198ca3e0a, 1, 1}, {0xb302b06c7a44fc1b, 1, 10}, {0x376a5003a9cee709, 1, 11},
 };  // (game 2: the same in both)
-enum { SHEETS = sizeof k_sheets / sizeof *k_sheets, TRACKED = 24 };
-static uint8_t *originals[SHEETS];  // as the game has them
+// Pictures of one button, A: what they measure, and the middle and radius of its disc
+static const struct { uint64_t hash; uint8_t size; float x, y, r; } k_pictures[] = {
+    {0xc252f9242eb3add2, 115, 57.5f, 58, 47.4f}, {0x83926f30780a6bac, 96, 48, 48, 42.6f}, {0xb8a7e8577f5d4611, 115, 57.5f, 58, 47.4f}, {0x9893bae99a05809d, 96, 48, 48, 42.6f}};
+enum { SHEETS = sizeof k_sheets / sizeof *k_sheets, PICTURES = sizeof k_pictures / sizeof *k_pictures, TRACKED = 32 };
+static uint8_t *originals[SHEETS + PICTURES];  // as the game has them
+static uint32_t size_of(int at) { return at < SHEETS ? SIZE : k_pictures[at - SHEETS].size; }
 static struct { GuestImage *img; int sheet; uint32_t made; } tracked[TRACKED];
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -51,24 +55,26 @@ static uint8_t *pixels(const GuestImage *g, VkSubresourceLayout *l) {
     return m->ptr + (g->at - m->at) + l->offset;
 }
 void vk_prompts_upload(GuestImage *from, GuestImage *to, const VkImageCopy *r) {
-    if (r->extent.width != SIZE || r->extent.height != SIZE || r->dstSubresource.mipLevel || r->srcOffset.x || r->srcOffset.y ||
-        to->w != SIZE || to->h != SIZE || from->format != VK_FORMAT_R8G8B8A8_UNORM) return;
+    const uint32_t n = r->extent.width;
+    if ((n != SIZE && n != 115 && n != 96) || r->extent.height != n || r->dstSubresource.mipLevel || r->srcOffset.x || r->srcOffset.y ||
+        to->w != n || to->h != n || from->format != VK_FORMAT_R8G8B8A8_UNORM) return;
     VkSubresourceLayout l;
     const uint8_t *p = pixels(from, &l);
     if (!p) return;
     uint64_t h = 0xcbf29ce484222325ull;
-    for (int y = 0; y < SIZE; y++) {
+    for (uint32_t y = 0; y < n; y++) {
         uint32_t row[SIZE];
-        memcpy(row, p + (uint64_t)y * l.rowPitch, sizeof row);
-        for (int x = 0; x < SIZE; x++) h = (h ^ row[x]) * 0x100000001b3ull;
+        memcpy(row, p + (uint64_t)y * l.rowPitch, n * 4);
+        for (uint32_t x = 0; x < n; x++) h = (h ^ row[x]) * 0x100000001b3ull;
     }
     int at = -1;
-    for (int i = 0; i < SHEETS; i++) if (k_sheets[i].hash == h) at = i;
+    for (int i = 0; i < SHEETS && n == SIZE; i++) if (k_sheets[i].hash == h) at = i;
+    for (int i = 0; i < PICTURES; i++) if (k_pictures[i].size == n && k_pictures[i].hash == h) at = SHEETS + i;
     pthread_mutex_lock(&lock);
     for (int i = 0; i < TRACKED; i++) if (tracked[i].img == to) tracked[i].img = NULL;  // (something else is in it now)
     if (at >= 0) {
-        if (!originals[at] && (originals[at] = malloc(SIZE * SIZE * 4)))
-            for (int y = 0; y < SIZE; y++) memcpy(originals[at] + y * SIZE * 4, p + (uint64_t)y * l.rowPitch, SIZE * 4);
+        if (!originals[at] && (originals[at] = malloc(n * n * 4)))
+            for (uint32_t y = 0; y < n; y++) memcpy(originals[at] + y * n * 4, p + (uint64_t)y * l.rowPitch, n * 4);
         for (int i = 0; i < TRACKED; i++)
             if (!tracked[i].img) { tracked[i].img = to, tracked[i].sheet = at, tracked[i].made = 0; break; }
     }
@@ -81,7 +87,9 @@ void vk_prompts_image_gone(GuestImage *g) {
 }
 
 // ================================================================== drawing an icon
-// Coordinates are a place's pixels (83 x 85); an icon is 16 samples a pixel
+// Coordinates are a place's pixels (83 x 85); an icon is 16 samples a pixel. A picture's is drawn larger: zoom pixels
+// for each, from (left, top) on, shaded toward its foot as the game's
+static struct { float zoom, left, top; int w, h; bool shaded; } to = {1, 0, 0, CELL_W, CELL_H, false};
 typedef enum { CIRCLE, SHOULDER_L, SHOULDER_R, TRIGGER_L, TRIGGER_R, KEY, MOUSE } Shape;
 typedef enum { NO_SIGN, CROSS, RING, SQUARE, TRIANGLE, LINES, WINDOWS, RAYS, LEFT_BUTTON, RIGHT_BUTTON, MIDDLE_BUTTON } Sign;
 static float box(float x, float y, float x0, float y0, float x1, float y1, float tl, float tr, float br, float bl) {  // how far outside, with rounded corners
@@ -143,20 +151,21 @@ static void draw_text(uint8_t *out, const char *t, float middle) {  // out: the 
     if (state < 0) return;
     const size_t len = strlen(t);
     float size = len == 1 ? 58 : len == 2 ? 44 : len == 3 ? 35 : len == 4 ? 29 : 24, k, w = 0;
-    for (;; size -= 1) {
+    for (;; size -= 1) {  // (in the place's pixels, then in the picture's)
         k = stbtt_ScaleForPixelHeight(&font, size * 1.25f), w = 0;
         for (size_t i = 0; i < len; i++) { int a, b; stbtt_GetCodepointHMetrics(&font, t[i], &a, &b); w += (float)a * k; }
         if (w < 62 || size < 12) break;
     }
-    float x = 41.7f - w / 2;
-    const float base = middle + size * 0.30f;
+    float x = to.left + (41.7f - w / 2) * to.zoom;
+    const float base = to.top + (middle + size * 0.30f) * to.zoom;
+    k *= to.zoom;
     for (size_t i = 0; i < len; i++) {
         int gw, gh, gx, gy, a, b;
         uint8_t *g = stbtt_GetCodepointBitmapSubpixel(&font, k, k, x - floorf(x), base - floorf(base), t[i], &gw, &gh, &gx, &gy);
         for (int v = 0; g && v < gh; v++)
             for (int u = 0; u < gw; u++) {
                 const int px = (int)floorf(x) + gx + u, py = (int)floorf(base) + gy + v;
-                if (px >= 0 && py >= 0 && px < CELL_W && py < CELL_H && g[v * gw + u]) blend(out + (py * SIZE + px) * 4, 97, (float)g[v * gw + u] / 255);
+                if (px >= 0 && py >= 0 && px < to.w && py < to.h && g[v * gw + u]) blend(out + (py * SIZE + px) * 4, 97, (float)g[v * gw + u] / 255);
             }
         stbtt_FreeBitmap(g, NULL);
         stbtt_GetCodepointHMetrics(&font, t[i], &a, &b);
@@ -164,16 +173,17 @@ static void draw_text(uint8_t *out, const char *t, float middle) {  // out: the 
     }
 }
 static void draw_icon(uint8_t *out, Shape s, Sign sign, const char *t) {
-    for (int y = 0; y < CELL_H; y++)
-        for (int x = 0; x < CELL_W; x++) {
+    for (int y = 0; y < to.h; y++)
+        for (int x = 0; x < to.w; x++) {
             float in = 0, white = 0, gray = 0;
+            const float light = to.shaded ? 254 - 37 * fmaxf(0, fminf(1, ((float)y - to.top) / to.zoom / CELL_H)) : 255;
             for (int k = 0; k < 16; k++) {
-                const float u = (float)x + ((float)(k % 4) + 0.5f) / 4, v = (float)y + ((float)(k / 4) + 0.5f) / 4, d = outside(s, u, v);
+                const float u = ((float)x + ((float)(k % 4) + 0.5f) / 4 - to.left) / to.zoom, v = ((float)y + ((float)(k / 4) + 0.5f) / 4 - to.top) / to.zoom, d = outside(s, u, v);
                 in += d < 0, white += d < -4, gray += d < -4 && on_sign(sign, u, v);
             }
             uint8_t *p = out + (y * SIZE + x) * 4;
             p[3] = (uint8_t)(in * 255 / 16);
-            p[0] = p[1] = p[2] = in > 0 ? (uint8_t)(((white - gray) * 255 + gray * 97) / in) : 0;
+            p[0] = p[1] = p[2] = in > 0 ? (uint8_t)(((white - gray) * light + gray * 97) / in) : 0;
         }
     if (t) draw_text(out, t, s == SHOULDER_L || s == SHOULDER_R ? 42 : 43.5f);
 }
@@ -192,6 +202,7 @@ static int icons_now(void) {
     }
 }
 static const uint8_t *game_icon(int sheet, int button) {  // the game's own icon for that button, if its sheet has come by
+    if (sheet >= SHEETS) return NULL;
     const int game = k_sheets[sheet].game == 2 ? 0 : k_sheets[sheet].game;
     for (int g = game; g < (k_sheets[sheet].game == 2 ? 2 : game + 1); g++)
         for (int i = 0; i < 18; i++) {
@@ -209,7 +220,7 @@ static void copy_icon(uint8_t *out, const uint8_t *from) {
 static void key_icon(uint8_t *out, int key) {
     static const struct { int key; const char *name; } shorts[] = {
         {SDL_SCANCODE_LSHIFT, "Shift"}, {SDL_SCANCODE_RSHIFT, "Shift"}, {SDL_SCANCODE_LCTRL, "Ctrl"}, {SDL_SCANCODE_RCTRL, "Ctrl"}, {SDL_SCANCODE_LALT, "Alt"},
-        {SDL_SCANCODE_RALT, "Alt"}, {SDL_SCANCODE_ESCAPE, "Esc"}, {SDL_SCANCODE_BACKSPACE, "Back"}, {SDL_SCANCODE_RETURN, "Enter"}, {SDL_SCANCODE_KP_ENTER, "Enter"},
+        {SDL_SCANCODE_RALT, "Alt"}, {SDL_SCANCODE_ESCAPE, "Esc"}, {SDL_SCANCODE_BACKSPACE, "Bksp"}, {SDL_SCANCODE_RETURN, "Enter"}, {SDL_SCANCODE_KP_ENTER, "Enter"},
         {SDL_SCANCODE_SPACE, "Space"}, {SDL_SCANCODE_TAB, "Tab"}, {SDL_SCANCODE_CAPSLOCK, "Caps"}, {SDL_SCANCODE_DELETE, "Del"}, {SDL_SCANCODE_INSERT, "Ins"},
         {SDL_SCANCODE_PAGEUP, "PgUp"}, {SDL_SCANCODE_PAGEDOWN, "PgDn"}, {BIND_WHEEL_UP, "Whl+"}, {BIND_WHEEL_DOWN, "Whl-"}, {BIND_MOUSE_X1, "M4"}, {BIND_MOUSE_X2, "M5"}};
     if (key == BIND_MOUSE_LEFT) { draw_icon(out, MOUSE, LEFT_BUTTON, NULL); return; }
@@ -221,17 +232,19 @@ static void key_icon(uint8_t *out, int key) {
     for (char *c = t; *c; c++) if ((unsigned char)*c > 126) *c = '?';
     draw_icon(out, KEY, NO_SIGN, t);
 }
+static uint8_t face_letter(int host, int icons) {  // what a face button has printed on it, as the Switch's button of that name
+    static const uint8_t switch_button[] = {[SDL_GAMEPAD_BUTTON_EAST] = BIND_A, [SDL_GAMEPAD_BUTTON_SOUTH] = BIND_B, [SDL_GAMEPAD_BUTTON_NORTH] = BIND_X, [SDL_GAMEPAD_BUTTON_WEST] = BIND_Y};
+    if (icons != SWITCH && g_settings.face_buttons == FACE_NINTENDO)  // (by place: what that controller has printed there)
+        host = host == SDL_GAMEPAD_BUTTON_EAST ? SDL_GAMEPAD_BUTTON_SOUTH : host == SDL_GAMEPAD_BUTTON_SOUTH ? SDL_GAMEPAD_BUTTON_EAST
+             : host == SDL_GAMEPAD_BUTTON_NORTH ? SDL_GAMEPAD_BUTTON_WEST : SDL_GAMEPAD_BUTTON_NORTH;
+    return switch_button[host];
+}
 static void make_icon(uint8_t *out, int sheet, int button, int icons) {
     if (icons == KEYS) { key_icon(out, g_bind_key[button]); return; }
     const int host = g_bind_pad[button];  // (a face button: the place a Switch controller has it)
     const bool ps = icons == PLAYSTATION;
-    static const uint8_t switch_button[] = {[SDL_GAMEPAD_BUTTON_EAST] = BIND_A, [SDL_GAMEPAD_BUTTON_SOUTH] = BIND_B, [SDL_GAMEPAD_BUTTON_NORTH] = BIND_X, [SDL_GAMEPAD_BUTTON_WEST] = BIND_Y};
     if (host <= SDL_GAMEPAD_BUTTON_NORTH) {
-        int as = host;
-        if (icons != SWITCH && g_settings.face_buttons == FACE_NINTENDO)  // (by place: what that controller has printed there)
-            as = host == SDL_GAMEPAD_BUTTON_EAST ? SDL_GAMEPAD_BUTTON_SOUTH : host == SDL_GAMEPAD_BUTTON_SOUTH ? SDL_GAMEPAD_BUTTON_EAST
-               : host == SDL_GAMEPAD_BUTTON_NORTH ? SDL_GAMEPAD_BUTTON_WEST : SDL_GAMEPAD_BUTTON_NORTH;
-        const uint8_t b = switch_button[as], *own = ps ? NULL : game_icon(sheet, b);
+        const uint8_t b = face_letter(host, icons), *own = ps ? NULL : game_icon(sheet, b);
         static const Sign signs[] = {[BIND_A] = CROSS, [BIND_B] = RING, [BIND_X] = SQUARE, [BIND_Y] = TRIANGLE};
         static const char *const letters[] = {[BIND_A] = "A", [BIND_B] = "B", [BIND_X] = "X", [BIND_Y] = "Y"};
         if (own) copy_icon(out, own);
@@ -262,7 +275,7 @@ static void make_icon(uint8_t *out, int sheet, int button, int icons) {
 }
 
 // ================================================================== into the textures
-static void write_image(VkImage img, const uint8_t *rgba) {
+static void write_image(VkImage img, const uint8_t *rgba, uint32_t n) {  // (the top left n x n of a sheet's size)
     static VkBuffer buf;
     static VkDeviceMemory mem;
     static void *at;
@@ -290,7 +303,7 @@ static void write_image(VkImage img, const uint8_t *rgba) {
     VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     VK_CHECK(vkBeginCommandBuffer(cb, &bi));
     vk_full_barrier(cb);
-    VkBufferImageCopy r = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {SIZE, SIZE, 1}};
+    VkBufferImageCopy r = {.bufferRowLength = SIZE, .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {n, n, 1}};
     vkCmdCopyBufferToImage(cb, buf, img, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
     vk_full_barrier(cb);
     VK_CHECK(vkEndCommandBuffer(cb));
@@ -331,15 +344,22 @@ void vk_prompts_frame(void) {  // (each of the game's frames, once it's submitte
         if (!tracked[i].img || tracked[i].made == version) continue;
         const int s = tracked[i].sheet;
         static uint8_t sheet[SIZE * SIZE * 4];
-        memcpy(sheet, originals[s], sizeof sheet);
-        for (int g = 0; g < 2; g++) {
+        const uint32_t n = size_of(s);
+        for (uint32_t y = 0; y < n; y++) memcpy(sheet + y * SIZE * 4, originals[s] + y * n * 4, n * 4);
+        if (s >= SHEETS && (is.icons == KEYS || is.icons == PLAYSTATION || is.pad[BIND_A] > SDL_GAMEPAD_BUTTON_NORTH || face_letter(is.pad[BIND_A], is.icons) != BIND_A)) {
+            const float zoom = k_pictures[s - SHEETS].r / 34;
+            to.zoom = zoom, to.left = k_pictures[s - SHEETS].x - 41.7f * zoom, to.top = k_pictures[s - SHEETS].y - 42.5f * zoom, to.w = to.h = (int)n, to.shaded = true;
+            make_icon(sheet, s, BIND_A, is.icons);
+            to.zoom = 1, to.left = to.top = 0, to.w = CELL_W, to.h = CELL_H, to.shaded = false;
+        }
+        for (int g = 0; g < 2 && s < SHEETS; g++) {
             if (k_sheets[s].game != 2 && k_sheets[s].game != g) continue;
             for (int k = 0; k < 18; k++) {
                 const Place p = k_places[g][k];
                 if (p.icon && p.icon / 9 == k_sheets[s].sheet) make_icon(sheet + (p.icon % 9 / 3 * CELL_H * SIZE + p.icon % 3 * CELL_W) * 4, s, p.button, is.icons);
             }
         }
-        write_image(tracked[i].img->img, sheet);
+        write_image(tracked[i].img->img, sheet, n);
         tracked[i].made = version;
     }
     pthread_mutex_unlock(&lock);
