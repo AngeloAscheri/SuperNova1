@@ -7,6 +7,8 @@
 // - What stands still in the world moves by the camera's step, in view space the same for all of it: the step most draws
 //   agree on. A draw without a partner, or one that moved too far to be the same thing, is taken to stand still: it
 //   goes with the camera instead of smearing.
+// - Particles have no matrix: the game writes their corners in view space itself, each frame anew. Each is put to the
+//   nearest of its kind a frame ago; other shapes it writes (Mario's shadow, text) go corner by corner.
 // - After a cut there is nothing in between: the new picture is shown for all of its time.
 //
 // What they draw into are images of their own ("shadows" of the game's targets), so the game finds its targets as it
@@ -22,6 +24,8 @@
 #define MAX_OUT 8          // pictures from one frame of the game's (480 a second)
 #define FAR_STEP 300.0f    // units: what moved further in a 60th of a second isn't the same thing
 #define FAR_STEP_2D 220.0f
+
+uint64_t renderer_present_count(void);
 
 // ================================================================== rate
 int between_rate(void) {  // pictures a second; 60: the game's own frames, nothing in between
@@ -44,6 +48,13 @@ typedef struct {
     uint32_t dtx_n, lit_n, nrm_n;                 // floats in a block
     float proj[16];
     int32_t pair;         // its partner in the frame before, -1: none
+    // a shape the game writes each frame (its vertex buffer moves): its vertices' positions, and where they came from
+    VkBuffer buf;
+    VkDeviceSize buf_at;
+    uint32_t nv, binding;
+    const float *vert, *from;
+    uint64_t kind;        // the key without the number of vertices
+    bool quads, view;     // four corners to six indices; its matrix is none: corners in view space
 } Rec;
 typedef struct {
     Rec *r;
@@ -77,6 +88,14 @@ static uint32_t copy_block(Frame *f, const uint8_t *p, uint32_t bytes) {
     return off;
 }
 
+// The buffers shapes are written to each frame: those a draw's vertices moved in
+static VkBuffer streams[8];
+static int nstreams;
+static bool is_stream(VkBuffer b) {
+    for (int i = 0; i < nstreams; i++) if (streams[i] == b) return true;
+    return false;
+}
+
 static uint64_t mix(uint64_t h, uint64_t v) { return (h ^ v) * 0x9E3779B97F4A7C15ull ^ (h >> 29); }
 
 static void read_frame(const Tape *t, Frame *f) {
@@ -88,15 +107,21 @@ static void read_frame(const Tape *t, Frame *f) {
     const SetCopy *set[4] = {0};
     float push[64] = {0};
     uint32_t width = 0;
+    const GuestPipe *gp = NULL;
+    VkBuffer vbuf[16] = {0}, ibuf = VK_NULL_HANDLE;
+    VkDeviceSize vat[16] = {0}, iat = 0;
+    bool wide = false;  // (32-bit indices)
     for (uint32_t i = 0; i < t->n; i++) {
         const Op *o = &t->op[i];
         switch (o->kind) {
         case OP_PIPE: {
             const GuestPipe *p = vk_guest_get(pipe = (uint64_t)o->pipe);
-            nsets = p ? (int)p->sets : 0;
+            nsets = p ? (int)p->sets : 0, gp = p;
             break;
         }
         case OP_PASS: width = o->pass.bi.renderArea.extent.width; break;
+        case OP_VERTS: for (uint32_t k = 0; k < o->verts.n && o->verts.first + k < 16; k++) vbuf[o->verts.first + k] = o->verts.buf[k], vat[o->verts.first + k] = o->verts.at[k]; break;
+        case OP_INDEX: ibuf = o->index.buf, iat = o->index.at, wide = o->index.type == VK_INDEX_TYPE_UINT32; break;
         case OP_SETS: for (uint32_t k = 0; k < o->sets.n && o->sets.first + k < 4; k++) set[o->sets.first + k] = tape_set(t, o->sets.set[k]); break;
         case OP_PUSH: if (o->push.at + o->push.n <= sizeof push) memcpy((uint8_t *)push + o->push.at, o->push.data, o->push.n); break;
         case OP_DRAW: case OP_DRAW_INDEXED: {
@@ -110,6 +135,26 @@ static void read_frame(const Tape *t, Frame *f) {
                 for (uint32_t k = 0; set[q] && k < set[q]->n; k++)
                     if (set[q]->e[k].type <= VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) key = mix(key, (uint64_t)set[q]->e[k].img.imageView + k);
             r->key = key;
+            uint64_t kind = mix(mix(7, pipe), width);
+            for (int q = 0; q < 4 && q < nsets; q++)
+                for (uint32_t k = 0; set[q] && k < set[q]->n; k++)
+                    if (set[q]->e[k].type <= VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) kind = mix(kind, (uint64_t)set[q]->e[k].img.imageView + k);
+            r->kind = kind;
+            if (gp && gp->position.format == VK_FORMAT_R32G32B32_SFLOAT && gp->position.stride == 12 && gp->position.binding < 16 &&
+                o->kind == OP_DRAW_INDEXED && o->draw.instances == 1 && o->draw.count <= 12000) {
+                r->binding = gp->position.binding;
+                r->buf = vbuf[r->binding], r->buf_at = vat[r->binding] + gp->position.at;
+                const uint8_t *ix = is_stream(r->buf) ? tape_ptr(ibuf, iat) : NULL, *v = ix ? tape_ptr(r->buf, r->buf_at) : NULL;
+                if (v && o->draw.base == 0) {
+                    uint32_t top = 0;
+                    if (wide) for (uint32_t k = 0; k < o->draw.count; k++) { uint32_t q = ((const uint32_t *)ix)[o->draw.first + k]; if (q > top) top = q; }
+                    else for (uint32_t k = 0; k < o->draw.count; k++) { uint32_t q = ((const uint16_t *)ix)[o->draw.first + k]; if (q > top) top = q; }
+                    if (top < 12000) {
+                        r->nv = top + 1, r->quads = o->draw.count % 6 == 0 && r->nv == o->draw.count / 6 * 4;
+                        r->vert = (const float *)(uintptr_t)(copy_block(f, v, r->nv * 12) + 1ull);
+                    }
+                }
+            }
             memcpy(r->proj, push + 12, sizeof r->proj);
             // (column by column: the last row of a perspective projection is 0 0 -1 0)
             r->space = r->proj[15] == 0 && (r->proj[11] != 0 || r->proj[14] != 0);
@@ -137,7 +182,10 @@ static void read_frame(const Tape *t, Frame *f) {
         Rec *r = &f->r[i];
         for (int k = 0; k < 4; k++) { PLACE(r->pos[k]); PLACE(r->nrm[k]); PLACE(r->dtx[k]); }
         PLACE(r->lit);
+        PLACE(r->vert);
         if (!r->pos[0]) r->np = 0;
+        static const float none[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+        r->view = r->np && r->space && !memcmp(r->pos[0], none, sizeof none);
     }
 #undef PLACE
 }
@@ -228,8 +276,10 @@ static float apart(const Frame *f, const Rec *b, const Rec *a) {
     float p[3] = {ma.m[0][3], ma.m[1][3], ma.m[2][3]}, q[3];
     if (b->space && f->camera) place_by(&f->step, p, q);
     else memcpy(q, p, sizeof q);
-    float dx = mb.m[0][3] - q[0], dy = mb.m[1][3] - q[1], dz = mb.m[2][3] - q[2];
-    return sqrtf(dx * dx + dy * dy + dz * dz);
+    float dx = mb.m[0][3] - q[0], dy = mb.m[1][3] - q[1], dz = mb.m[2][3] - q[2], other = 0;
+    if (b->np > 2 && a->np > 2 && b->pos[2] && a->pos[2])  // (its texture's matrix: rows 32 on)
+        for (int i = 0; i < 12; i++) other += fminf(fabsf(b->pos[2][i] - a->pos[2][i]), 1);
+    return sqrtf(dx * dx + dy * dy + dz * dz) + other * 4;
 }
 
 static uint32_t group_of(uint64_t key) {
@@ -277,7 +327,7 @@ static void find_pairs(Frame *f, const Frame *was, bool nearest) {
         uint32_t tries = 0;
         for (uint32_t k = group[h].first; k != UINT32_MAX && tries < 24; k = next_same[k]) {
             if (taken[k]) continue;
-            float d = apart(f, r, &was->r[k]) + (float)tries * 0.01f;
+            float d = apart(f, r, &was->r[k]) + fabsf((float)k - (float)i) * 0.01f;
             if (d < best) best = d, r->pair = (int32_t)k;
             tries++;
             if (group[h].n == 1) break;
@@ -286,6 +336,99 @@ static void find_pairs(Frame *f, const Frame *was, bool nearest) {
         if (r->pair >= 0) {
             taken[r->pair] = 1;
             while (group[h].first != UINT32_MAX && taken[group[h].first]) group[h].first = next_same[group[h].first];
+        }
+    }
+}
+
+// ================================================================== shapes written each frame
+static float *space_for(Frame *f, uint32_t floats, uint32_t *off) {
+    if (f->used + floats > f->room) return NULL;  // (the copies must not move any more: room is made ahead)
+    *off = f->used;
+    f->used += floats;
+    return f->copy + *off;
+}
+typedef struct { const float *v; float c[3]; uint32_t next; bool taken; } Quad;
+static Quad *quads;
+static uint32_t nquads, quad_cap;
+static void middle(const float *v, float c[3]) { for (int k = 0; k < 3; k++) c[k] = (v[k] + v[3 + k] + v[6 + k] + v[9 + k]) * 0.25f; }
+
+// (one that's suddenly another size is another: an effect begun again, small and bright where the last had grown and gone)
+static bool sizes_go(float a, float b) { return fabsf(a - b) < 6 || (a < b * 1.35f && b < a * 1.35f); }
+static float span(const float *v, uint32_t n) {  // across a shape
+    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+    for (uint32_t i = 0; i < n; i++) for (int k = 0; k < 3; k++) lo[k] = fminf(lo[k], v[i * 3 + k]), hi[k] = fmaxf(hi[k], v[i * 3 + k]);
+    float x = hi[0] - lo[0], y = hi[1] - lo[1], z = hi[2] - lo[2];
+    return sqrtf(x * x + y * y + z * z);
+}
+static float across(const float *v) {
+    float dx = v[0] - v[6], dy = v[1] - v[7], dz = v[2] - v[8];
+    return sqrtf(dx * dx + dy * dy + dz * dz);
+}
+static void trace_shapes(Frame *f, const Frame *was) {
+    // (which buffers they are in: the next frame's are copied)
+    for (uint32_t i = 0; i < f->n; i++) {
+        const Rec *r = &f->r[i], *a = r->pair >= 0 ? &was->r[r->pair] : NULL;
+        if (a && r->buf && r->buf == a->buf && r->buf_at != a->buf_at && !is_stream(r->buf) && nstreams < 8) streams[nstreams++] = r->buf;
+    }
+    if (f->cut) return;
+    // the particles of a frame ago, by kind, in order
+    stamp++;
+    nquads = 0;
+    for (uint32_t i = was->n; i-- > 0;) {
+        const Rec *r = &was->r[i];
+        if (!r->vert || !r->quads || !r->view) continue;
+        uint32_t h = group_of(r->kind);
+        if (group[h].stamp != stamp) group[h].stamp = stamp, group[h].key = r->kind, group[h].first = UINT32_MAX, group[h].n = 0;
+        for (uint32_t q = r->nv / 4; q-- > 0;) {
+            if (nquads == quad_cap) quads = realloc(quads, (quad_cap = quad_cap * 2 + 1024) * sizeof *quads);
+            if (!quads) FATAL("out of memory\n");
+            Quad *n = &quads[nquads];
+            n->v = r->vert + q * 12, n->next = group[h].first, n->taken = false;
+            middle(n->v, n->c);
+            group[h].first = nquads++, group[h].n++;
+        }
+    }
+    for (uint32_t i = 0; i < f->n; i++) {
+        Rec *r = &f->r[i];
+        const Rec *a = r->pair >= 0 ? &was->r[r->pair] : NULL;
+        if (!r->vert) continue;
+        uint32_t off;
+        if (r->view && r->quads && f->camera) {
+            float *to = space_for(f, r->nv * 3, &off);
+            if (!to) return;
+            uint32_t h = group_of(r->kind);
+            bool any = group[h].stamp == stamp;
+            for (uint32_t q = 0; q < r->nv / 4; q++) {
+                const float *v = r->vert + q * 12;
+                float c[3], back[3], best = 1e30f;
+                middle(v, c);
+                place_by(&f->back, c, back);  // (where it would have been, standing still)
+                float size = across(v);
+                uint32_t found = UINT32_MAX, tries = 0;
+                for (uint32_t k = any ? group[h].first : UINT32_MAX; k != UINT32_MAX && tries < 40; k = quads[k].next) {
+                    if (quads[k].taken) continue;
+                    float x = quads[k].c[0] - back[0], y = quads[k].c[1] - back[1], z = quads[k].c[2] - back[2], d = x * x + y * y + z * z;
+                    if (d < best && sizes_go(across(quads[k].v), size)) best = d, found = k;
+                    tries++;
+                }
+                float limit = 60 + size * 0.5f;
+                if (found != UINT32_MAX && best < limit * limit) {
+                    memcpy(to + q * 12, quads[found].v, 48);
+                    quads[found].taken = true;
+                    while (group[h].first != UINT32_MAX && quads[group[h].first].taken) group[h].first = quads[group[h].first].next;
+                } else for (int k = 0; k < 4; k++) place_by(&f->back, v + k * 3, to + q * 12 + k * 3);
+            }
+            r->from = to;
+        } else if (a && a->vert && a->nv == r->nv && a->view == r->view && (!r->view || f->camera)) {
+            float limit = r->space ? 120 : 60, most = 0;
+            for (uint32_t k = 0; k < r->nv; k++) {
+                float p[3], q[3] = {a->vert[k * 3], a->vert[k * 3 + 1], a->vert[k * 3 + 2]};
+                if (r->view) place_by(&f->step, q, p);
+                else memcpy(p, q, sizeof p);
+                float x = r->vert[k * 3] - p[0], y = r->vert[k * 3 + 1] - p[1], z = r->vert[k * 3 + 2] - p[2], d = x * x + y * y + z * z;
+                if (!(d <= most)) most = d;
+            }
+            if (most < limit * limit && sizes_go(span(a->vert, a->nv), span(r->vert, r->nv))) r->from = a->vert;  // (was's copies stay until the frame after this)
         }
     }
 }
@@ -345,13 +488,17 @@ static void matrices(const Frame *f, const Frame *was, const Rec *r, float t, Bl
         Mtx n, o, b;
         memcpy(&n, now[m * 3], sizeof n);
         memcpy(&o, old[m * 3], sizeof o);
-        bool follow = !a;
-        if (a) {
+        if (r->view && r->from) break;  // (its corners carry the motion)
+        bool follow = !a || r->view;
+        if (!follow) {
             float p[3] = {o.m[0][3], o.m[1][3], o.m[2][3]}, q[3];
             if (r->space && f->camera) place_by(&f->step, p, q);
             else memcpy(q, p, sizeof q);
             float dx = n.m[0][3] - q[0], dy = n.m[1][3] - q[1], dz = n.m[2][3] - q[2];
             follow = !(sqrtf(dx * dx + dy * dy + dz * dz) < (r->space ? FAR_STEP : FAR_STEP_2D));
+            float so = 0, sn = 0;  // (and an effect's, half as large again or more in a frame)
+            for (int y = 0; y < 3; y++) so += o.m[y][0] * o.m[y][0], sn += n.m[y][0] * n.m[y][0];
+            follow |= so > sn * 2.25f || sn > so * 2.25f;
         }
         if (follow) {
             if (!r->space || !f->camera) continue;  // (as it is now)
@@ -540,6 +687,8 @@ static GuestImage *play(Replayer *s, const Tape *t, const Frame *f, const Frame 
     VkViewport vp = {0};
     VkRect2D sc = {0};
     uint32_t rec = 0;
+    VkBuffer vbuf[16] = {0};
+    VkDeviceSize vat[16] = {0};
     for (uint32_t i = 0; i < t->n; i++) {
         const Op *o = &t->op[i];
         switch (o->kind) {
@@ -566,7 +715,10 @@ static GuestImage *play(Replayer *s, const Tape *t, const Frame *f, const Frame 
                 want[q] = tape_set(t, o->sets.set[k]), have[q] = NULL;
             }
             break;
-        case OP_VERTS: vkCmdBindVertexBuffers(cb, o->verts.first, o->verts.n, o->verts.buf, o->verts.at); break;
+        case OP_VERTS:
+            vkCmdBindVertexBuffers(cb, o->verts.first, o->verts.n, o->verts.buf, o->verts.at);
+            for (uint32_t k = 0; k < o->verts.n && o->verts.first + k < 16; k++) vbuf[o->verts.first + k] = o->verts.buf[k], vat[o->verts.first + k] = o->verts.at[k];
+            break;
         case OP_INDEX: vkCmdBindIndexBuffer(cb, o->index.buf, o->index.at, o->index.type); break;
         case OP_PUSH: vkCmdPushConstants(cb, o->push.layout, o->push.stages, o->push.at, o->push.n, o->push.data); break;
         case OP_VIEW: vp = o->view, vp_set = vp_new = true; break;
@@ -615,8 +767,15 @@ static GuestImage *play(Replayer *s, const Tape *t, const Frame *f, const Frame 
                 vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe->layout, k, 1, &d, 0, NULL);
                 have[k] = g;
             }
+            if (r->from) {  // its corners, part of the way
+                VkDescriptorBufferInfo bi;
+                float *p = ring_take(r->nv * 12, &bi);
+                for (uint32_t k = 0; k < r->nv * 3; k++) p[k] = mixf(r->from[k], r->vert[k], part);
+                vkCmdBindVertexBuffers(cb, r->binding, 1, &bi.buffer, &bi.offset);
+            }
             if (o->kind == OP_DRAW) vkCmdDraw(cb, o->draw.count, o->draw.instances, o->draw.first, o->draw.first_instance);
             else vkCmdDrawIndexed(cb, o->draw.count, o->draw.instances, o->draw.first, o->draw.base, o->draw.first_instance);
+            if (r->from) vkCmdBindVertexBuffers(cb, r->binding, 1, &vbuf[r->binding], &vat[r->binding]);
             break;
         }
         case OP_COPY: {  // (a texture filled, a pixel read back: done already. Between targets: not seen yet)
@@ -645,13 +804,36 @@ VkImageView between_picture(int i) { return pictures[i].view; }
 void between_frame(const Tape *t, VkFormat shown_format, const float *part, int n, int *out) {
     static uint64_t counted, t_read, t_play;
     uint64_t t0 = plat_now_ns();
-    if (!ring.ptr) ring = vk_host_buffer(RING_SIZE, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, false);
+    if (!ring.ptr) ring = vk_host_buffer(RING_SIZE, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, false);
     Frame *f = &frames[at ^= 1], *was = &frames[at ^ 1];
+    if (f->room < was->used * 2 + 400000) {  // (room for trace_shapes too)
+        f->room = was->used * 3 + 800000;
+        f->copy = realloc(f->copy, f->room * sizeof *f->copy);
+        if (!f->copy) FATAL("out of memory\n");
+    }
     read_frame(t, f);
     f->camera = false;
     find_pairs(f, was, false);
     find_camera(f, was);
     if (!f->cut) find_pairs(f, was, true);
+    trace_shapes(f, was);
+    {   // (debug) LARECOMP_LOG_BETWEEN=<frame>: that frame's draws and what they were paired with
+        static int64_t want = -2;
+        if (want == -2) want = getenv("LARECOMP_LOG_BETWEEN") ? atoll(getenv("LARECOMP_LOG_BETWEEN")) : -1;
+        uint64_t no = renderer_present_count() + 1;
+        if (want >= 0 && f->cut) LOG("[between] frame %llu: a cut (%u draws, camera %d: turned %.3f, moved %.0f)\n", (unsigned long long)no, f->n, f->camera,
+                                     (f->step.m[0][0] + f->step.m[1][1] + f->step.m[2][2] - 1) / 2,
+                                     sqrtf(f->step.m[0][3] * f->step.m[0][3] + f->step.m[1][3] * f->step.m[1][3] + f->step.m[2][3] * f->step.m[2][3]));
+        for (uint32_t i = 0; want >= 0 && no == (uint64_t)want && i < f->n; i++) {
+            const Rec *r = &f->r[i], *a = r->pair >= 0 ? &was->r[r->pair] : NULL;
+            if (!r->np) { LOG("[between] %u: no matrices, %u vertices\n", i, t->op[r->op].draw.count); continue; }
+            Mtx m = first_matrix(r), o = a ? first_matrix(a) : m;
+            LOG("[between] %u <- %d: %u vertices, %s, np %u, key %llx, %.1f apart; at %.1f %.1f %.1f size %.2f, was %.1f %.1f %.1f size %.2f; light %d nrm %d dtx %d\n", i, r->pair, t->op[r->op].draw.count,
+                r->space ? "world" : "2D", r->np, (unsigned long long)r->key >> 40, a ? apart(f, r, a) : -1.f, m.m[0][3], m.m[1][3], m.m[2][3],
+                sqrtf(m.m[0][0] * m.m[0][0] + m.m[1][0] * m.m[1][0] + m.m[2][0] * m.m[2][0]), o.m[0][3], o.m[1][3], o.m[2][3],
+                sqrtf(o.m[0][0] * o.m[0][0] + o.m[1][0] * o.m[1][0] + o.m[2][0] * o.m[2][0]), r->light, r->nn, r->nd);
+        }
+    }
     uint64_t t1 = plat_now_ns();
     for (int i = 0; i < n; i++) out[i] = -1;
     sweep();
@@ -686,7 +868,9 @@ void between_frame(const Tape *t, VkFormat shown_format, const float *part, int 
     vk_full_barrier(s->cb);
     for (int i = 0; i < n; i++) {
         if (part[i] >= 0.999f) continue;
-        GuestImage *g = play(s, t, f, was, part[i]);
+        static int whole = -1;  // (test) LARECOMP_BETWEEN_WHOLE=1: not part of the way but all of it - the game's frame, exactly
+        if (whole < 0) whole = getenv("LARECOMP_BETWEEN_WHOLE") != NULL;
+        GuestImage *g = play(s, t, f, was, whole ? 1.0f : part[i]);
         if (!g || !g->shadow) continue;
         next_picture = (next_picture + 1) % PICTURES;
         Picture *p = &pictures[next_picture];
@@ -711,7 +895,7 @@ void between_frame(const Tape *t, VkFormat shown_format, const float *part, int 
     VK_CHECK(r);
     s->busy = true;
     t_read += t1 - t0, t_play += plat_now_ns() - t1;
-    if (++counted % 600 == 0 || getenv("LARECOMP_LOG_BETWEEN")) {
+    if (++counted % 600 == 0) {
         uint32_t space = 0, paired = 0;
         for (uint32_t i = 0; i < f->n; i++) space += f->r[i].space, paired += f->r[i].pair >= 0;
         LOG("[between] %u draws, %u in the world, %u as a frame ago, camera %s; %.2f ms reading, %.2f ms drawing a frame\n", f->n, space, paired,

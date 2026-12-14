@@ -17,7 +17,11 @@ typedef struct {
 } SetBinding;
 typedef struct { VkDescriptorSetLayout layout; SetBinding b[SET_BINDINGS]; } GuestSet;
 typedef struct { uint32_t count[SET_BINDINGS]; } GuestSetLayout;  // each binding's descriptors
-typedef struct { VkPipelineLayout layout; uint32_t sets; } GuestPipe;  // what a pipeline is made with: its layout, the sets in it
+typedef struct {  // what a pipeline is made with
+    VkPipelineLayout layout;
+    uint32_t sets;                                   // in its layout
+    struct { VkFormat format; uint32_t at, binding, stride; } position;  // of a vertex (location 0)
+} GuestPipe;
 
 typedef enum { OP_PASS, OP_END, OP_PIPE, OP_SETS, OP_VERTS, OP_INDEX, OP_PUSH, OP_VIEW, OP_SCISSOR, OP_DRAW, OP_DRAW_INDEXED, OP_COPY, OP_BARRIER } OpKind;
 typedef struct {

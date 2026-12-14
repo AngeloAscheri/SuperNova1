@@ -169,6 +169,30 @@ PASS(vkDestroySemaphore, 2)
 static _Atomic uint64_t mem_bytes;
 static _Atomic uint32_t mem_count;
 
+// The host's memory in its cached kind: the frames in between read the game's matrices and particles back (between.c), at a
+// tenth of the speed from the other kind
+static uint32_t cached_type(uint32_t type) {
+    static uint32_t allowed;
+    if (type >= g_vk.mem.memoryTypeCount) return type;
+    VkMemoryPropertyFlags f = g_vk.mem.memoryTypes[type].propertyFlags;
+    if ((f & (VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) != VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)
+        return type;
+    if (!allowed) {  // (what any of the game's buffers may be bound to)
+        VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 65536, .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+                                 .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+                                          VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+        VkBuffer b;
+        VkMemoryRequirements mr;
+        VK_CHECK(vkCreateBuffer(g_vk.dev, &bi, NULL, &b));
+        vkGetBufferMemoryRequirements(g_vk.dev, b, &mr);
+        vkDestroyBuffer(g_vk.dev, b, NULL);
+        allowed = mr.memoryTypeBits | 1u << 31;
+    }
+    for (uint32_t i = 0; i < g_vk.mem.memoryTypeCount; i++)
+        if ((allowed >> i & 1) && g_vk.mem.memoryTypes[i].propertyFlags == (f | VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) return i;
+    return type;
+}
+
 GUEST_VK("vkAllocateMemory", g_vkAllocateMemory) {
     const VkMemoryAllocateInfo *ai = A(const VkMemoryAllocateInfo *, 1);
     if (vk_trace_level()) {
@@ -176,7 +200,9 @@ GUEST_VK("vkAllocateMemory", g_vkAllocateMemory) {
             ai->memoryTypeIndex < g_vk.mem.memoryTypeCount ? g_vk.mem.memoryTypes[ai->memoryTypeIndex].propertyFlags : 0);
         for (const VkBaseInStructure *s = ai->pNext; s; s = s->pNext) LOG("[gvk]   structure %d\n", s->sType);
     }
-    VkResult r = vkAllocateMemory(g_vk.dev, ai, NULL, A(VkDeviceMemory *, 3));
+    VkMemoryAllocateInfo mi = *ai;
+    mi.memoryTypeIndex = cached_type(mi.memoryTypeIndex);
+    VkResult r = vkAllocateMemory(g_vk.dev, &mi, NULL, A(VkDeviceMemory *, 3));
     if (r == VK_SUCCESS) mem_bytes += ai->allocationSize, mem_count++;
     else LOG("[gvk] no memory: %llu MB of type %u (error %d), %llu MB in %u blocks so far\n", (unsigned long long)(ai->allocationSize >> 20),
              ai->memoryTypeIndex, r, (unsigned long long)(mem_bytes >> 20), mem_count);
@@ -353,7 +379,15 @@ GUEST_VK("vkCreateGraphicsPipelines", g_vkCreateGraphicsPipelines) {
         if (!p) vk_guest_put((uint64_t)A(VkPipeline *, 5)[i], p = malloc(sizeof *p));
         if (!p) FATAL("out of memory\n");
         VkPipelineLayout l = A(const VkGraphicsPipelineCreateInfo *, 3)[i].layout;
-        *p = (GuestPipe){l, (uint32_t)(uintptr_t)vk_guest_get((uint64_t)l)};
+        *p = (GuestPipe){.layout = l, .sets = (uint32_t)(uintptr_t)vk_guest_get((uint64_t)l)};
+        const VkPipelineVertexInputStateCreateInfo *vi = A(const VkGraphicsPipelineCreateInfo *, 3)[i].pVertexInputState;
+        for (uint32_t k = 0; vi && k < vi->vertexAttributeDescriptionCount; k++) {
+            const VkVertexInputAttributeDescription *d = &vi->pVertexAttributeDescriptions[k];
+            if (d->location) continue;
+            p->position.format = d->format, p->position.at = d->offset, p->position.binding = d->binding;
+            for (uint32_t q = 0; q < vi->vertexBindingDescriptionCount; q++)
+                if (vi->pVertexBindingDescriptions[q].binding == d->binding) p->position.stride = vi->pVertexBindingDescriptions[q].stride;
+        }
     }
     pipeline_ns += took;
     atomic_store(&vk_last_build_ns, plat_now_ns());
@@ -740,7 +774,7 @@ static void *show_main(void *arg) {
         Show p = shows[(shows_done + 1) % SHOWS];
         bool behind = show_seq > shows_done + 1 && shows[(shows_done + 2) % SHOWS].due <= plat_now_ns();  // (the next is due too)
         pthread_mutex_unlock(&show_lock);
-        if (!behind || !p.part) {
+        if (!behind || !p.part || ENV("LARECOMP_SHOT_BETWEEN")) {
             plat_sleep_until_ns(p.due);
             draw_show(&p);
         }
