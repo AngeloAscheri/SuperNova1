@@ -52,22 +52,23 @@ uint32_t rt_skip_movie(void) {  // MoviePlayingSequence::trySkip, each frame of 
     return atomic_exchange(&skip_now, false);
 }
 static bool movie_plays(void) { return movie_from && renderer_present_count() - movie_at <= 2; }
-bool skip_hint(void) { return hint_at && renderer_present_count() - hint_at < 150 && (movie_plays() || scene_plays(NULL)); }
 
 // ---- each frame
 static uint64_t scene_from, scene_last, skip_from;
+static bool talk;  // the scene is a conversation: A goes on, and it may ask something
 void skip_frame(void) {
     const uint64_t f = renderer_present_count();
     const char *name = "";
     if (scene_plays(&name)) {
-        if (f - scene_last > 1) scene_from = f, LOG("[state] a scene: %.80s\n", name);
+        if (f - scene_last > 1) scene_from = f, talk = !strcmp(name, "会話"), LOG("[state] a scene: %.80s\n", name);
         scene_last = f;
     } else if (skipping && f - scene_last > 4) {
         skipping = false;
         LOG("[skip] over after %llu frames\n", (unsigned long long)(f - skip_from));
     }
-    if (skipping && f - skip_from > 18000) skipping = false, LOG("[skip] given up: the scene goes on\n");  // (five minutes of it)
+    if (skipping && f - skip_from > 10800) skipping = false, LOG("[skip] given up: the scene goes on\n");  // (three minutes of it)
 }
+bool skip_hint(void) { return hint_at && renderer_present_count() - hint_at < 150 && (movie_plays() || (scene_plays(NULL) && !talk)); }
 // The buttons the game is about to get; what's this file's isn't its
 uint64_t skip_input(uint64_t b) {
     static uint64_t was;
@@ -75,7 +76,7 @@ uint64_t skip_input(uint64_t b) {
     const uint64_t f = renderer_present_count(), pressed = b & ~was;
     was = b;
     if (skipping) return ++reads % 8 < 3 ? A : 0;
-    const bool movie = movie_plays(), scene = scene_from && f - scene_last <= 1;
+    const bool movie = movie_plays(), scene = scene_from && f - scene_last <= 1 && !talk;
     if (!movie && !scene) return b;
     if (movie && ((pressed & PLUS) || ((pressed & A) && f - movie_from > 120))) {  // (not an A meant for what came before)
         skip_now = true;
