@@ -30,6 +30,8 @@ typedef struct {
     uint32_t w, h, levels, layers;
     VkImageUsageFlags usage;
     bool linear;
+    VkDeviceMemory mem;  // (linear ones: where they are, for what the game writes into them - prompts.c)
+    VkDeviceSize at;
     // a target's twin at the internal resolution (scale.c)
     VkImage twin;
     VkDeviceMemory twin_mem;
@@ -61,6 +63,11 @@ VkFramebuffer vk_scale_framebuffer(VkFramebuffer fb, float *kx, float *ky);
 void vk_scale_copy_from(VkCommandBuffer cb, VkImage img);
 void vk_scale_copy_to(VkCommandBuffer cb, VkImage img);
 VkImageView vk_scale_presented(VkImage img, VkImageView own, VkFormat format);
+
+// ---- prompts.c: the button icons of the controller in use
+void vk_prompts_upload(GuestImage *from, GuestImage *to, const VkImageCopy *r);  // (as the game copies a texture to the GPU)
+void vk_prompts_image_gone(GuestImage *g);
+void vk_prompts_frame(void);
 
 // ---- spirv.c
 uint32_t *vk_spirv_fix(const uint32_t *words, size_t n, size_t *out_n);

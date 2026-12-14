@@ -429,6 +429,8 @@ GUEST_VK("vkCmdCopyImage", g_vkCmdCopyImage) {
         Op *o = tape_op(cb, OP_COPY);
         o->copy.from = A(VkImage, 1), o->copy.to = A(VkImage, 3), o->copy.r = *A(const VkImageCopy *, 6);
     }
+    GuestImage *from = vk_guest_get(c->x[1]), *to = vk_guest_get(c->x[3]);
+    if (from && from->linear && to && !to->linear) vk_prompts_upload(from, to, A(const VkImageCopy *, 6));
     vk_scale_copy_from(cb, A(VkImage, 1));
     vkCmdCopyImage(cb, A(VkImage, 1), GENERAL, A(VkImage, 3), GENERAL, A(uint32_t, 5), A(const VkImageCopy *, 6));
     vk_scale_copy_to(cb, A(VkImage, 3));
