@@ -61,6 +61,56 @@ static int fix_texture_sizes(uint32_t *w, size_t n) {
     return done;
 }
 
+// The vertex shaders pick one of four uniform buffers of matrices by each vertex's own matrix number, which SPIR-V must
+// say (NonUniform): without it AMD's GPUs read one vertex's buffer for a whole group of them, and everything with bones
+// exploded. The module with those said, o its new size (free the old); the same one when there are none.
+enum { OP_CAPABILITY = 17, OP_EXTENSION = 10, OP_CONSTANT = 43, OP_ACCESS_CHAIN = 65, OP_IN_BOUNDS_CHAIN = 66, STORAGE_UNIFORM = 2,
+       CAP_NONUNIFORM = 5301, CAP_UBO_NONUNIFORM = 5306, DEC_NONUNIFORM = 5300 };
+static uint32_t *say_nonuniform(uint32_t *w, size_t *o) {
+    size_t n = *o;
+    uint32_t bound = w[3];
+    typedef struct { uint32_t op, at; bool said; } Id;
+    Id *id = calloc(bound, sizeof *id);
+    uint32_t *ids = malloc(n * 4), nids = 0;
+    size_t caps = 5, types = 0;
+    if (!id || !ids) { free(id), free(ids); return w; }
+    for (size_t i = 5, wc; i < n; i += wc) {
+        uint32_t op = w[i] & 0xFFFF;
+        wc = w[i] >> 16;
+        if (!wc || i + wc > n) break;
+        if (op == OP_CAPABILITY) caps = i + wc;
+        if (!types && op >= 19 && op <= 39) types = i;
+        uint32_t r = op >= 19 && op <= 33 ? w[i + 1] : (op == OP_VARIABLE || op == OP_CONSTANT) ? w[i + 2] : 0;
+        if (r && r < bound) id[r].op = op, id[r].at = (uint32_t)i;
+        if ((op != OP_ACCESS_CHAIN && op != OP_IN_BOUNDS_CHAIN) || wc < 5 || w[i + 3] >= bound || id[w[i + 3]].op != OP_VARIABLE) continue;
+        const uint32_t *var = w + id[w[i + 3]].at;
+        if (var[3] != STORAGE_UNIFORM || var[1] >= bound || id[var[1]].op != OP_TYPE_POINTER) continue;
+        uint32_t to = w[id[var[1]].at + 3], index = w[i + 4];
+        if (to >= bound || id[to].op != OP_TYPE_ARRAY || index >= bound || id[index].op == OP_CONSTANT) continue;
+        if (!id[index].said) id[index].said = true, ids[nids++] = index;
+        ids[nids++] = w[i + 2];
+    }
+    free(id);
+    if (!nids || !types) { free(ids); return w; }
+    static const char ext[] = "SPV_EXT_descriptor_indexing";  // (28 bytes with its end: 7 words)
+    uint32_t *out = malloc((n + 4 + 8 + nids * 3) * 4);
+    if (!out) { free(ids); return w; }
+    size_t k = 0;
+    memcpy(out, w, caps * 4), k = caps;
+    out[k++] = 2u << 16 | OP_CAPABILITY, out[k++] = CAP_NONUNIFORM;
+    out[k++] = 2u << 16 | OP_CAPABILITY, out[k++] = CAP_UBO_NONUNIFORM;
+    out[k++] = 8u << 16 | OP_EXTENSION, memcpy(out + k, ext, sizeof ext), k += sizeof ext / 4;
+    memcpy(out + k, w + caps, (types - caps) * 4), k += types - caps;
+    for (uint32_t i = 0; i < nids; i++) out[k++] = 3u << 16 | OP_DECORATE, out[k++] = ids[i], out[k++] = DEC_NONUNIFORM;
+    memcpy(out + k, w + types, (n - types) * 4), k += n - types;
+    free(ids);
+    free(w);
+    *o = k;
+    return out;
+}
+
+bool vk_spirv_nonuniform;  // the device reads uniform buffers that way (device.c)
+
 // A fixed copy of the module (free it), or NULL: nothing to change
 uint32_t *vk_spirv_fix(const uint32_t *w, size_t n, size_t *out_n) {
     if (n < 5 || w[0] != 0x07230203) return NULL;
@@ -128,6 +178,11 @@ uint32_t *vk_spirv_fix(const uint32_t *w, size_t n, size_t *out_n) {
     }
     free(id);
     if (fragment) adds += (uint32_t)fix_texture_sizes(out, o);
+    else if (vk_spirv_nonuniform) {
+        size_t was = o;
+        out = say_nonuniform(out, &o);
+        adds += o != was;
+    }
     if (!adds && !drops) { free(out); return NULL; }
     *out_n = o;
     return out;
