@@ -152,7 +152,7 @@ static void base_open(void) {
 }
 
 // ------------------------------------------------------------------ RomFS file index (offset -> path)
-typedef struct { uint64_t start, size; char *path; int fd; const uint8_t *mem; } Overlay;
+typedef struct { uint64_t start, size; char *path; int fd; const uint8_t *mem; uint64_t base; } Overlay;  // (base: a part of the image)
 // in-image patches (copies of RomFS tables with changes): header, dir meta, file hash, file meta
 typedef struct { uint64_t off, size; uint8_t *data; } Patch;
 static Patch patches[8];
@@ -372,6 +372,132 @@ static void add_new_files(const uint64_t *h, const uint8_t *dmeta, uint64_t dsz,
 }
 
 
+// One more piece past the end of the image: a host file, bytes in memory, or a part of the image itself (base)
+static uint64_t ov_add_piece(const char *path, const uint8_t *mem, uint64_t base, uint64_t size) {
+    if (ov_n == ov_cap) { ov_cap = ov_cap ? ov_cap * 2 : 256; ov = realloc(ov, sizeof *ov * ov_cap); }
+    const uint64_t at = ov_end;
+    ov[ov_n++] = (Overlay){at, size, path ? strdup(path) : NULL, -1, mem, base};
+    ov_end = (ov_end + size + 0xF) & ~0xFull;
+    return at;
+}
+static void ov_begin(const uint8_t *fmeta, uint64_t fsz, uint64_t foff) {  // the patched copy of the file table
+    if (ov_meta) return;
+    ov_meta = malloc(fsz);
+    memcpy(ov_meta, fmeta, fsz);
+    ov_meta_off = foff, ov_meta_size = fsz;
+    ov_end = (base_size() + 0xF) & ~0xFull;
+}
+static void ov_place(int file, uint64_t at, uint64_t size) {  // where the game finds a file of its now
+    const uint64_t rel = at - rom_data_off;
+    memcpy(ov_meta + rom_files[file].meta + 8, &rel, 8);
+    memcpy(ov_meta + rom_files[file].meta + 0x10, &size, 8);
+}
+
+// The games' better textures are PNG files named for the texture they replace (a 64-bit hash of it): some one each in
+// data/ondemand_texture_replace/MarioGalaxy, which the game looks for where it knows of them, the others in packs,
+// data/texture_replace/*.har ("HARC", how many, how many bytes, PNG after PNG) with an index, .hix ("HIDX", how many, then 17 bytes each: hash, level,
+// place, size). Of a mod's PNGs in that first folder, the ones the game has in a pack take their places there, and the ones
+// it has nowhere join the first pack: the pack is served with them after its end, and an index that says so
+typedef struct { uint64_t hash, size; char path[1200]; bool used; } ModTexture;
+static ModTexture *mod_textures(int *count) {
+    ModTexture *t = NULL;
+    int n = 0, cap = 0;
+    for (int k = 0; k < ov_nroots; k++) {
+        char dir[1300];
+        snprintf(dir, sizeof dir, "%s/data/ondemand_texture_replace/MarioGalaxy", ov_root[k]);
+        DIR *d = opendir(dir);
+        for (struct dirent *e; d && (e = readdir(d));) {
+            char *end, host[1200], own[128];
+            const uint64_t hash = strtoull(e->d_name, &end, 10);
+            struct stat sb;
+            if (end == e->d_name || strcasecmp(end, ".png")) continue;
+            snprintf(own, sizeof own, "data/ondemand_texture_replace/MarioGalaxy/%s", e->d_name);
+            bool have = false;
+            for (int i = 0; i < rom_nfiles && !have; i++) have = !strcmp(rom_files[i].path, own);  // (replaced as any file is)
+            for (int i = 0; i < n && !have; i++) have = t[i].hash == hash;                         // (a higher mod's)
+            snprintf(host, sizeof host, "%s/%s", dir, e->d_name);
+            if (have || stat(host, &sb)) continue;
+            if (n == cap) t = realloc(t, sizeof *t * (size_t)(cap = cap ? cap * 2 : 256));
+            if (!t) FATAL("out of memory\n");
+            t[n] = (ModTexture){hash, (uint64_t)sb.st_size};
+            snprintf(t[n++].path, sizeof t->path, "%s", host);
+        }
+        if (d) closedir(d);
+    }
+    *count = n;
+    return t;
+}
+static int rom_file_named(const char *path) {
+    for (int i = 0; i < rom_nfiles; i++) if (!strcmp(rom_files[i].path, path)) return i;
+    return -1;
+}
+static void texture_packs(const uint8_t *fmeta, uint64_t fsz, uint64_t foff) {
+    int n = 0;
+    ModTexture *t = ov_nroots ? mod_textures(&n) : NULL;
+    struct { uint8_t *index, *head; uint64_t size, har_at, har_size; int file; } first = {0};  // (the first pack, as a pass left it)
+    for (int pass = 0; pass < 2 && n; pass++)  // what the packs have, then the rest, into the first
+        for (int x = 0; x < rom_nfiles; x++) {
+            char har[256], host[1200];
+            const char *p = rom_files[x].path;
+            const size_t l = strlen(p);
+            if (strncmp(p, "data/texture_replace/", 21) || l < 4 || l > 200 || strcmp(p + l - 4, ".hix") || overlay_file(p, host, sizeof host)) continue;
+            if (pass && strcmp(p, "data/texture_replace/MarioGalaxy.hix")) continue;
+            snprintf(har, sizeof har, "%.*s.har", (int)(l - 4), p);
+            const int h = rom_file_named(har);
+            const uint64_t size = rom_files[x].size;
+            uint8_t *b, *head = NULL;
+            uint64_t bn = size, at = 0, total = 0;
+            int taken = 0;
+            if (h < 0 || rom_files[h].size <= 16 || size <= 8 || size > 1 << 24) continue;
+            if (pass && first.index) b = first.index, bn = first.size, at = first.har_at, total = first.har_size, head = first.head;
+            else {
+                b = malloc(size);
+                if (!b || base_pread(b, size, rom_files[x].off) != (ssize_t)size) { free(b); continue; }
+            }
+            for (int i = 0; i < n; i++) {
+                int entry = -1;
+                if (t[i].used) continue;
+                for (uint64_t e = 8; e + 17 <= bn; e += 17)
+                    if (!memcmp(b + e, &t[i].hash, 8)) {
+                        uint64_t end = e + 17;  // (its smaller levels follow it: out, they aren't the mod's)
+                        while (end + 17 <= bn && !memcmp(b + end, &t[i].hash, 8)) end += 17;
+                        memmove(b + e + 17, b + end, bn - end);
+                        bn -= end - e - 17;
+                        entry = (int)e;
+                        break;
+                    }
+                if (entry < 0 && !pass) continue;
+                if (entry < 0) {
+                    b = realloc(b, bn + 17);
+                    if (!b) FATAL("out of memory\n");
+                    entry = (int)bn, bn += 17;
+                    memcpy(b + entry, &t[i].hash, 8), b[entry + 8] = 0;
+                }
+                ov_begin(fmeta, fsz, foff);
+                if (!total) {
+                    head = malloc(16);
+                    if (!head || base_pread(head, 16, rom_files[h].off) != 16) FATAL("can't read %s\n", har);
+                    at = ov_add_piece(NULL, head, 0, 16), total = rom_files[h].size;
+                    ov_add_piece(NULL, NULL, rom_files[h].off + 16, total - 16);
+                }
+                const uint32_t place = (uint32_t)(ov_add_piece(t[i].path, NULL, 0, t[i].size) - at - 12), bytes = (uint32_t)t[i].size;
+                memcpy(b + entry + 9, &place, 4), memcpy(b + entry + 13, &bytes, 4);
+                total = (uint64_t)place + 12 + bytes;
+                t[i].used = true, taken++;
+            }
+            if (!taken) { if (!pass) free(b); continue; }
+            const uint32_t entries = (uint32_t)((bn - 8) / 17);
+            const uint32_t bytes = (uint32_t)(total - 12);
+            memcpy(b + 4, &entries, 4), memcpy(head + 4, &entries, 4), memcpy(head + 8, &bytes, 4);
+            ov_place(h, at, total);
+            LOG("[mods] %s: %d textures of mods%s\n", har, taken, pass ? " it didn't have" : "");
+            if (strcmp(p, "data/texture_replace/MarioGalaxy.hix")) ov_place(x, ov_add_piece(NULL, b, 0, bn), bn);
+            else first.index = b, first.head = head, first.size = bn, first.har_at = at, first.har_size = total, first.file = x;
+        }
+    if (first.index) ov_place(first.file, ov_add_piece(NULL, first.index, 0, first.size), first.size);  // (the second pass may have added to it)
+    free(t);
+}
+
 static void rom_index(void) {
     uint64_t h[10];
     if (base_pread(h, sizeof h, 0) != (ssize_t)sizeof h) return;
@@ -411,26 +537,11 @@ static void rom_index(void) {
         if (!overlay_file(rom_files[i].path, host, sizeof host)) continue;
         struct stat sb;
         if (stat(host, &sb)) continue;
-        if (!ov_meta) {
-            ov_meta = malloc(fsz);
-            memcpy(ov_meta, fmeta, fsz);
-            ov_meta_off = foff;
-            ov_meta_size = fsz;
-            ov_end = (base_size() + 0xF) & ~0xFull;
-        }
-        uint64_t rel = ov_end - rom_data_off, size = (uint64_t)sb.st_size;
-        memcpy(ov_meta + rom_files[i].meta + 8, &rel, 8);
-        memcpy(ov_meta + rom_files[i].meta + 0x10, &size, 8);
-        if (ov_n == ov_cap) { ov_cap = ov_cap ? ov_cap * 2 : 256; ov = realloc(ov, sizeof *ov * ov_cap); }
-        ov[ov_n].start = ov_end;
-        ov[ov_n].size = size;
-        ov[ov_n].path = strdup(host);
-        ov[ov_n].fd = -1;
-        ov[ov_n].mem = NULL;
-        ov_n++;
-        ov_end = (ov_end + size + 0xF) & ~0xFull;
+        ov_begin(fmeta, fsz, foff);
+        ov_place(i, ov_add_piece(host, NULL, 0, (uint64_t)sb.st_size), (uint64_t)sb.st_size);
     }
     if (ov_n) LOG("[fs] overlay: %d romfs files replaced\n", ov_n);
+    texture_packs(fmeta, fsz, foff);
     if (ov_meta) { patches[npatches++] = (Patch){ov_meta_off, ov_meta_size, ov_meta}; }
     add_new_files(h, dmeta, dsz, fsz);
     for (int k = 0; k < ov_nroots; k++)
@@ -457,8 +568,17 @@ static ssize_t romfs_read(uint8_t *dst, uint64_t size, uint64_t off) {
             if (ov[i].mem) {  // in-memory blob (the extended file table)
                 r = in < ov[i].size ? (ssize_t)(n < ov[i].size - in ? n : ov[i].size - in) : 0;
                 memcpy(dst + done, ov[i].mem + in, (size_t)r);
+            } else if (ov[i].base) {
+                r = in < ov[i].size ? base_pread(dst + done, n < ov[i].size - in ? n : ov[i].size - in, ov[i].base + in) : 0;
             } else {
-                if (ov[i].fd < 0) ov[i].fd = open(ov[i].path, O_RDONLY);
+                if (ov[i].fd < 0) {
+                    static int opened;  // (a texture pack has thousands: not all at once)
+                    if (++opened > 256) {
+                        opened = 1;
+                        for (int k = 0; k < ov_n; k++) if (ov[k].fd >= 0) close(ov[k].fd), ov[k].fd = -1;
+                    }
+                    ov[i].fd = open(ov[i].path, O_RDONLY);
+                }
                 r = in < ov[i].size ? pread(ov[i].fd, dst + done, n < ov[i].size - in ? n : ov[i].size - in, (off_t)in) : 0;
             }
             if (r < 0) {
