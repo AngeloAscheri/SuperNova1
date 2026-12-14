@@ -32,6 +32,7 @@ typedef struct {
     VkViewport vp;             // as the game set them, and whether the GPU has them (for this pass's scale)
     VkRect2D sc;
     bool vp_set, sc_set, vp_new, sc_new;
+    bool movie;                // what's drawn is a movie (tape.h tape_set_movie)
 } CbState;
 typedef struct { uint64_t key; void *val; } Slot;
 static Slot *slots;
@@ -209,9 +210,13 @@ static void before_draw(VkCommandBuffer cb) {
     inside(cb);
     CbState *s = cb_state(cb);
     if (s->vp_new) {
-        VkViewport v = s->vp;
+        VkViewport v = s->movie ? tape_movie_view(s->vp) : s->vp;
         v.x *= s->kx, v.width *= s->kx, v.y *= s->ky, v.height *= s->ky;
         vkCmdSetViewport(cb, 0, 1, &v);
+        if (s->movie) {
+            VkViewport all = {s->vp.x * s->kx, s->vp.y * s->ky, s->vp.width * s->kx, s->vp.height * s->ky, 0, 1};
+            tape_movie_sides(cb, all, v);
+        }
         s->vp_new = false;
     }
     if (s->sc_new) {
@@ -301,6 +306,13 @@ GUEST_VK("vkCmdBindDescriptorSets", g_vkCmdBindDescriptorSets) {
         Op *o = tape_op(cb, OP_SETS);
         o->sets.first = A(uint32_t, 3), o->sets.n = n;
         for (uint32_t i = 0; i < n; i++) o->sets.set[i] = tape_set_copy(cb, A(const VkDescriptorSet *, 5)[i]);
+    }
+    for (uint32_t i = 0; i < n; i++) {  // (its textures: set 1)
+        if (A(uint32_t, 3) + i != 1) continue;
+        const GuestSet *g = vk_guest_get((uint64_t)A(const VkDescriptorSet *, 5)[i]);
+        CbState *s = cb_state(cb);
+        bool movie = g && tape_set_movie(g);
+        if (movie != s->movie) s->movie = movie, s->vp_new = s->vp_set;
     }
     vkCmdBindDescriptorSets(cb, A(VkPipelineBindPoint, 1), A(VkPipelineLayout, 2), A(uint32_t, 3), n, A(const VkDescriptorSet *, 5), A(uint32_t, 6),
                             A(const uint32_t *, 7));

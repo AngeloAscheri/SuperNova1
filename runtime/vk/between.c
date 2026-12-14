@@ -683,7 +683,7 @@ static GuestImage *play(Replayer *s, const Tape *t, const Frame *f, const Frame 
     const SetCopy *want[4] = {0}, *have[4] = {0};  // (the game's, and which of them is bound as it is)
     const GuestPipe *pipe = NULL;
     float kx = 1, ky = 1;
-    bool in = false, vp_new = false, sc_new = false, vp_set = false, sc_set = false;
+    bool in = false, vp_new = false, sc_new = false, vp_set = false, sc_set = false, movie = false;
     VkViewport vp = {0};
     VkRect2D sc = {0};
     uint32_t rec = 0;
@@ -726,9 +726,13 @@ static GuestImage *play(Replayer *s, const Tape *t, const Frame *f, const Frame 
         case OP_DRAW: case OP_DRAW_INDEXED: {
             const Rec *r = &f->r[rec++];
             if (!in || !pipe) break;
+            bool film = pipe->sets > 1 && want[1] && want[1]->movie;
+            if (film != movie) movie = film, vp_new = true;
             if (vp_new) {
-                VkViewport v = {vp.x * kx, vp.y * ky, vp.width * kx, vp.height * ky, vp.minDepth, vp.maxDepth};
+                VkViewport v = movie ? tape_movie_view(vp) : vp;
+                v = (VkViewport){v.x * kx, v.y * ky, v.width * kx, v.height * ky, v.minDepth, v.maxDepth};
                 vkCmdSetViewport(cb, 0, 1, &v), vp_new = false;
+                if (movie) tape_movie_sides(cb, (VkViewport){vp.x * kx, vp.y * ky, vp.width * kx, vp.height * ky, 0, 1}, v);
             }
             if (sc_new) {
                 VkRect2D v = vk_scaled_rect(sc, kx, ky);
