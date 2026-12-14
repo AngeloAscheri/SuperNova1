@@ -9,6 +9,7 @@
 //   VK_IMAGE_LAYOUT_GENERAL here, from its first submission on, and each layout the game names is made that.
 // - Its barriers name stages that don't go with their accesses: they get all stages.
 #include <SDL3/SDL.h>
+#include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,43 +21,96 @@
 #define A(type, i) ((type)(uintptr_t)c->x[i])
 #define GENERAL VK_IMAGE_LAYOUT_GENERAL
 
-// ================================================================== handle -> data, for command buffers and passes
-// (written under the lock; a reader owns the object it looks up, so its entry doesn't change under it)
+// ================================================================== handle -> data
+// What the game's objects are, by handle: command buffers, passes, images, views, framebuffers. Any thread; a handle freed
+// and given out again gets its new data.
 typedef struct {
     VkRenderPassBeginInfo bi;  // the pass being recorded (its clear values aren't kept: the twin loads)
     bool in_pass, suspended, query;
+    float kx, ky;              // the pass's target over the game's (scale.c)
+    VkViewport vp;             // as the game set them, and whether the GPU has them (for this pass's scale)
+    VkRect2D sc;
+    bool vp_set, sc_set, vp_new, sc_new;
 } CbState;
 typedef struct { uint64_t key; void *val; } Slot;
-#define SLOTS 8192
-static Slot slots[SLOTS];
-static pthread_mutex_t slots_lock = PTHREAD_MUTEX_INITIALIZER;
+static Slot *slots;
+static uint32_t nslots, nused;  // (nslots a power of two; used: with the freed ones, key 1)
+static pthread_rwlock_t slots_lock = PTHREAD_RWLOCK_INITIALIZER;
+static uint32_t slot_hash(uint64_t key) { return (uint32_t)((key * 0x9E3779B97F4A7C15ull) >> 32) & (nslots - 1); }
 
-static void *lookup(uint64_t key) {
-    uint32_t h = (uint32_t)((key * 0x9E3779B97F4A7C15ull) >> 51);
-    for (uint32_t i = 0; i < SLOTS; i++) {
-        uint64_t k = __atomic_load_n(&slots[(h + i) % SLOTS].key, __ATOMIC_ACQUIRE);
-        if (k == key) return slots[(h + i) % SLOTS].val;
-        if (!k) return NULL;
-    }
-    return NULL;
+void *vk_guest_get(uint64_t key) {
+    void *v = NULL;
+    pthread_rwlock_rdlock(&slots_lock);
+    if (nslots)
+        for (uint32_t h = slot_hash(key); slots[h].key; h = (h + 1) & (nslots - 1))
+            if (slots[h].key == key) { v = slots[h].val; break; }
+    pthread_rwlock_unlock(&slots_lock);
+    return v;
 }
-static void remember(uint64_t key, void *val) {  // (entries stay: a handle used again gets its new data)
-    pthread_mutex_lock(&slots_lock);
-    uint32_t h = (uint32_t)((key * 0x9E3779B97F4A7C15ull) >> 51);
-    for (uint32_t i = 0; i < SLOTS; i++) {
-        Slot *s = &slots[(h + i) % SLOTS];
-        if (s->key && s->key != key) continue;
-        s->val = val;
-        __atomic_store_n(&s->key, key, __ATOMIC_RELEASE);
-        pthread_mutex_unlock(&slots_lock);
-        return;
+static void slot_put(uint64_t key, void *val) {
+    uint32_t h = slot_hash(key), grave = UINT32_MAX;
+    for (; slots[h].key; h = (h + 1) & (nslots - 1)) {
+        if (slots[h].key == key) { slots[h].val = val; return; }
+        if (slots[h].key == 1 && grave == UINT32_MAX) grave = h;
     }
-    FATAL("more than %d command buffers and render passes\n", SLOTS);
+    if (grave != UINT32_MAX) h = grave;
+    else nused++;
+    slots[h] = (Slot){key, val};
 }
+void vk_guest_put(uint64_t key, void *val) {
+    pthread_rwlock_wrlock(&slots_lock);
+    if (!nslots || nused * 2 >= nslots) {
+        Slot *old = slots;
+        uint32_t n = nslots, live = 0;
+        for (uint32_t i = 0; i < n; i++) live += old[i].key > 1;
+        nslots = 4096;
+        while (nslots < live * 4) nslots *= 2;
+        slots = calloc(nslots, sizeof *slots);
+        if (!slots) FATAL("out of memory\n");
+        nused = 0;
+        for (uint32_t i = 0; i < n; i++)
+            if (old[i].key > 1) slot_put(old[i].key, old[i].val);
+        free(old);
+    }
+    slot_put(key, val);
+    pthread_rwlock_unlock(&slots_lock);
+}
+void *vk_guest_take(uint64_t key) {  // (its data, forgotten here)
+    void *v = NULL;
+    pthread_rwlock_wrlock(&slots_lock);
+    if (nslots)
+        for (uint32_t h = slot_hash(key); slots[h].key; h = (h + 1) & (nslots - 1))
+            if (slots[h].key == key) { v = slots[h].val; slots[h] = (Slot){1, NULL}; break; }
+    pthread_rwlock_unlock(&slots_lock);
+    return v;
+}
+#define lookup vk_guest_get
+#define remember vk_guest_put
 static CbState *cb_state(VkCommandBuffer cb) {
     CbState *s = lookup((uint64_t)(uintptr_t)cb);
     if (!s) remember((uint64_t)(uintptr_t)cb, s = calloc(1, sizeof *s));
     return s;
+}
+
+// ================================================================== one frame, listed
+// (debug) LARECOMP_VK_FRAME=<frame>: what the game records for that frame - passes with their targets, viewports, draws,
+// copies - in the log, "[frame]" lines
+uint64_t renderer_present_count(void);
+static bool listing(void) {
+    static int64_t at = -2;
+    if (at == -2) at = getenv("LARECOMP_VK_FRAME") ? atoll(getenv("LARECOMP_VK_FRAME")) : -1;
+    return at >= 0 && renderer_present_count() == (uint64_t)at;
+}
+static _Atomic uint32_t list_draws, list_verts;
+static void list_flush(void) {
+    if (list_draws) LOG("[frame]     %u draws, %u vertices\n", list_draws, list_verts);
+    list_draws = list_verts = 0;
+}
+static const char *img_name(uint64_t h, char *buf, size_t cap) {
+    GuestImage *g = vk_guest_get(h);
+    if (g) snprintf(buf, cap, "%llx %ux%u f%d%s", (unsigned long long)h & 0xFFFFFF, g->w, g->h, g->format, g->linear ? " linear" : "");
+    else snprintf(buf, cap, "%llx ?", (unsigned long long)h & 0xFFFFFF);
+    return buf;
 }
 
 // ================================================================== render passes
@@ -111,7 +165,7 @@ GUEST_VK("vkDestroyRenderPass", g_vkDestroyRenderPass) {
     vkDestroyRenderPass(g_vk.dev, rp, NULL);
 }
 
-static void full_barrier(VkCommandBuffer cb) {
+void vk_full_barrier(VkCommandBuffer cb) {
     VkMemoryBarrier b = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
                          .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &b, 0, NULL, 0, NULL);
@@ -126,7 +180,7 @@ static void outside(VkCommandBuffer cb) {
         if (!once++) LOG("[gvk] a pass split while it counts samples: the count is off\n");
     }
     vkCmdEndRenderPass(cb);
-    full_barrier(cb);
+    vk_full_barrier(cb);
     s->suspended = true;
     n_splits++;
 }
@@ -134,18 +188,41 @@ static void outside(VkCommandBuffer cb) {
 static void inside(VkCommandBuffer cb) {
     CbState *s = cb_state(cb);
     if (!s->suspended) return;
-    full_barrier(cb);
+    vk_full_barrier(cb);
     VkRenderPass twin = (VkRenderPass)lookup((uint64_t)s->bi.renderPass);
     if (!twin) FATAL("a render pass with several subpasses was split\n");
-    VkRenderPassBeginInfo bi = s->bi;
+    VkRenderPassBeginInfo bi = s->bi;  // (its framebuffer and area: scaled already)
     bi.renderPass = twin;
     vkCmdBeginRenderPass(cb, &bi, VK_SUBPASS_CONTENTS_INLINE);
     s->suspended = false;
 }
 
+// Viewports and scissors as they come to a draw: the game sets them before and inside its passes, in its own pixels
+static VkRect2D scaled_rect(VkRect2D r, float kx, float ky) {
+    if (kx == 1 && ky == 1) return r;
+    float x0 = roundf((float)r.offset.x * kx), y0 = roundf((float)r.offset.y * ky);
+    float x1 = roundf((float)(r.offset.x + (int64_t)r.extent.width) * kx), y1 = roundf((float)(r.offset.y + (int64_t)r.extent.height) * ky);
+    return (VkRect2D){{(int32_t)x0, (int32_t)y0}, {(uint32_t)(x1 - x0), (uint32_t)(y1 - y0)}};
+}
+static void before_draw(VkCommandBuffer cb) {
+    inside(cb);
+    CbState *s = cb_state(cb);
+    if (s->vp_new) {
+        VkViewport v = s->vp;
+        v.x *= s->kx, v.width *= s->kx, v.y *= s->ky, v.height *= s->ky;
+        vkCmdSetViewport(cb, 0, 1, &v);
+        s->vp_new = false;
+    }
+    if (s->sc_new) {
+        VkRect2D r = scaled_rect(s->sc, s->kx, s->ky);
+        vkCmdSetScissor(cb, 0, 1, &r);
+        s->sc_new = false;
+    }
+}
+
 GUEST_VK("vkBeginCommandBuffer", g_vkBeginCommandBuffer) {
     VkCommandBuffer cb = A(VkCommandBuffer, 0);
-    *cb_state(cb) = (CbState){0};
+    *cb_state(cb) = (CbState){.kx = 1, .ky = 1};
     c->x[0] = (uint32_t)vkBeginCommandBuffer(cb, A(const VkCommandBufferBeginInfo *, 1));
 }
 GUEST_VK("vkCmdBeginRenderPass", g_vkCmdBeginRenderPass) {
@@ -155,27 +232,65 @@ GUEST_VK("vkCmdBeginRenderPass", g_vkCmdBeginRenderPass) {
     s->bi = *bi;
     s->bi.pNext = NULL, s->bi.clearValueCount = 0, s->bi.pClearValues = NULL;
     s->in_pass = true, s->suspended = false, s->query = false;
+    VkRenderPassBeginInfo at = *bi;
+    at.framebuffer = vk_scale_framebuffer(bi->framebuffer, &s->kx, &s->ky);
+    at.renderArea = scaled_rect(bi->renderArea, s->kx, s->ky);
+    s->bi.framebuffer = at.framebuffer, s->bi.renderArea = at.renderArea;
+    s->vp_new = s->vp_set, s->sc_new = s->sc_set;
     n_passes++;
-    vkCmdBeginRenderPass(cb, bi, A(VkSubpassContents, 2));
+    if (listing()) {
+        GuestFb *f = vk_guest_get((uint64_t)bi->framebuffer);
+        char b1[80] = "", b2[80] = "";
+        if (f && f->n > 0 && f->view[0]) img_name((uint64_t)f->view[0]->image, b1, sizeof b1);
+        if (f && f->n > 1 && f->view[1]) img_name((uint64_t)f->view[1]->image, b2, sizeof b2);
+        list_flush();
+        LOG("[frame] pass into %s%s%s, area %d,%d %ux%u, %u clears\n", b1, b2[0] ? " + " : "", b2, bi->renderArea.offset.x, bi->renderArea.offset.y,
+            bi->renderArea.extent.width, bi->renderArea.extent.height, bi->clearValueCount);
+    }
+    vkCmdBeginRenderPass(cb, &at, A(VkSubpassContents, 2));
 }
 GUEST_VK("vkCmdEndRenderPass", g_vkCmdEndRenderPass) {
     VkCommandBuffer cb = A(VkCommandBuffer, 0);
     CbState *s = cb_state(cb);
     if (s->in_pass && !s->suspended) {
         vkCmdEndRenderPass(cb);
-        full_barrier(cb);  // (what it drew, read by what comes next: the layouts' transitions used to order them)
+        vk_full_barrier(cb);  // (what it drew, read by what comes next: the layouts' transitions used to order them)
     }
     s->in_pass = s->suspended = false;
 }
 GUEST_VK("vkCmdDraw", g_vkCmdDraw) {
     VkCommandBuffer cb = A(VkCommandBuffer, 0);
-    inside(cb);
+    before_draw(cb);
+    if (listing()) list_draws++, list_verts += A(uint32_t, 1);
     vkCmdDraw(cb, A(uint32_t, 1), A(uint32_t, 2), A(uint32_t, 3), A(uint32_t, 4));
 }
 GUEST_VK("vkCmdDrawIndexed", g_vkCmdDrawIndexed) {
     VkCommandBuffer cb = A(VkCommandBuffer, 0);
-    inside(cb);
+    before_draw(cb);
+    if (listing()) list_draws++, list_verts += A(uint32_t, 1);
     vkCmdDrawIndexed(cb, A(uint32_t, 1), A(uint32_t, 2), A(uint32_t, 3), (int32_t)c->x[4], A(uint32_t, 5));
+}
+
+GUEST_VK("vkCmdSetViewport", g_vkCmdSetViewport) {
+    const VkViewport *v = A(const VkViewport *, 3);
+    if (listing()) {
+        static VkViewport was;
+        list_flush();
+        if (memcmp(&was, v, sizeof was)) LOG("[frame]     viewport %g,%g %gx%g depth %g..%g\n", v->x, v->y, v->width, v->height, v->minDepth, v->maxDepth);
+        was = *v;
+    }
+    CbState *s = cb_state(A(VkCommandBuffer, 0));
+    s->vp = *v, s->vp_set = s->vp_new = true;
+}
+GUEST_VK("vkCmdSetScissor", g_vkCmdSetScissor) {
+    const VkRect2D *r = A(const VkRect2D *, 3);
+    if (listing()) {
+        static VkRect2D was;
+        if (memcmp(&was, r, sizeof was)) list_flush(), LOG("[frame]     scissor %d,%d %ux%u\n", r->offset.x, r->offset.y, r->extent.width, r->extent.height);
+        was = *r;
+    }
+    CbState *s = cb_state(A(VkCommandBuffer, 0));
+    s->sc = *r, s->sc_set = s->sc_new = true;
 }
 
 // ================================================================== queries
@@ -201,7 +316,16 @@ GUEST_VK("vkCmdResetQueryPool", g_vkCmdResetQueryPool) {
 GUEST_VK("vkCmdCopyImage", g_vkCmdCopyImage) {
     VkCommandBuffer cb = A(VkCommandBuffer, 0);
     outside(cb);
+    if (listing()) {
+        const VkImageCopy *r = A(const VkImageCopy *, 6);
+        char b1[80], b2[80];
+        list_flush();
+        LOG("[frame]   copy %s -> %s, %ux%u at %d,%d -> %d,%d\n", img_name(c->x[1], b1, sizeof b1), img_name(c->x[3], b2, sizeof b2), r->extent.width,
+            r->extent.height, r->srcOffset.x, r->srcOffset.y, r->dstOffset.x, r->dstOffset.y);
+    }
+    vk_scale_copy_from(cb, A(VkImage, 1));
     vkCmdCopyImage(cb, A(VkImage, 1), GENERAL, A(VkImage, 3), GENERAL, A(uint32_t, 5), A(const VkImageCopy *, 6));
+    vk_scale_copy_to(cb, A(VkImage, 3));
 }
 GUEST_VK("vkCmdCopyImageToBuffer", g_vkCmdCopyImageToBuffer) {
     VkCommandBuffer cb = A(VkCommandBuffer, 0);
@@ -212,6 +336,13 @@ GUEST_VK("vkCmdCopyImageToBuffer", g_vkCmdCopyImageToBuffer) {
                          vk_guest_format(VK_FORMAT_D24_UNORM_S8_UINT) == VK_FORMAT_D24_UNORM_S8_UINT ? "" : ": in the wrong format on this GPU");
     }
     outside(cb);
+    if (listing()) {
+        const VkBufferImageCopy *r = A(const VkBufferImageCopy *, 5);
+        char b1[80];
+        list_flush();
+        LOG("[frame]   read back %s, %ux%u at %d,%d\n", img_name(c->x[1], b1, sizeof b1), r->imageExtent.width, r->imageExtent.height, r->imageOffset.x, r->imageOffset.y);
+    }
+    vk_scale_copy_from(cb, A(VkImage, 1));
     vkCmdCopyImageToBuffer(cb, A(VkImage, 1), GENERAL, A(VkBuffer, 3), A(uint32_t, 4), A(const VkBufferImageCopy *, 5));
 }
 
@@ -245,6 +376,10 @@ GUEST_VK("vkCmdPipelineBarrier", g_vkCmdPipelineBarrier) {
 GUEST_VK("vkUpdateDescriptorSets", g_vkUpdateDescriptorSets) {
     uint32_t n = A(uint32_t, 1), ni = 0;
     const VkWriteDescriptorSet *w = A(const VkWriteDescriptorSet *, 2);
+    if (listing()) {
+        static _Atomic int nu;
+        LOG("[frame] update %d: %u writes, first set %llx binding %u type %d count %u\n", ++nu, n, n ? (unsigned long long)w[0].dstSet & 0xFFFFFF : 0, n ? w[0].dstBinding : 0, n ? w[0].descriptorType : 0, n ? w[0].descriptorCount : 0);
+    }
     static __thread VkWriteDescriptorSet *wb;
     static __thread VkDescriptorImageInfo *ib;
     static __thread uint32_t wcap, icap;
@@ -262,6 +397,7 @@ GUEST_VK("vkUpdateDescriptorSets", g_vkUpdateDescriptorSets) {
         for (uint32_t k = 0; k < w[i].descriptorCount; k++) {
             ib[ni + k] = w[i].pImageInfo[k];
             ib[ni + k].imageLayout = GENERAL;
+            if (ib[ni + k].imageView) ib[ni + k].imageView = vk_scale_view(ib[ni + k].imageView);
         }
         wb[i].pImageInfo = ib + ni;
         ni += w[i].descriptorCount;

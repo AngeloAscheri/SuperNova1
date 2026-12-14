@@ -14,6 +14,7 @@
 #include "../settings.h"
 #include "../ui/menu.h"
 #include "renderer.h"
+extern bool vk_spirv_nonuniform;  // spirv.c
 
 VkG g_vk = {.qlock = PTHREAD_MUTEX_INITIALIZER};
 static SDL_Window *window;
@@ -206,10 +207,21 @@ static void create_device(void) {
 #ifdef VK_KHR_portability_subset
     if (has_ext(ep, ne, VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME)) ext[n_ext++] = VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME;
 #endif
+    bool indexing = g_vk.api < VK_API_VERSION_1_2 && has_ext(ep, ne, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+    if (indexing) ext[n_ext++] = VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME;
     free(ep);
     g_fault_ext = fault;
     VkPhysicalDeviceFaultFeaturesEXT ff = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT, .deviceFault = VK_TRUE};
     VkPhysicalDeviceFeatures2 f = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = fault ? &ff : NULL};
+    // the matrix buffers picked per vertex (spirv.c say_nonuniform): core in Vulkan 1.2, an extension before
+    VkPhysicalDeviceDescriptorIndexingFeatures di_have = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES}, di_want = di_have;
+    if (g_vk.api >= VK_API_VERSION_1_2 || indexing) {
+        VkPhysicalDeviceFeatures2 q = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &di_have};
+        vkGetPhysicalDeviceFeatures2(g_vk.phys, &q);
+        vk_spirv_nonuniform = di_want.shaderUniformBufferArrayNonUniformIndexing = di_have.shaderUniformBufferArrayNonUniformIndexing;
+    }
+    if (vk_spirv_nonuniform) di_want.pNext = f.pNext, f.pNext = &di_want;
+    else LOG("[vk] warning: uniform buffers can't be picked per vertex on this GPU: characters may be torn apart\n");
     vkGetPhysicalDeviceFeatures(g_vk.phys, &f.features);
     f.features.robustBufferAccess = VK_FALSE;
     g_vk.features = f.features;

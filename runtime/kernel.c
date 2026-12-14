@@ -302,6 +302,51 @@ static void *thread_main(void *arg) {
     return NULL;
 }
 
+// A thread's name as the game gave it (nn::os::ThreadType, at the thread's TLS + 0x1F8; its name's pointer at 0x1A0)
+static bool in_guest(uint64_t a) { return a >= GUEST_LO && a < GUEST_HI - 64; }
+static const char *thread_name(const KThread *t) {
+    uint64_t type = 0, name = 0;
+    if (in_guest(t->tlr)) memcpy(&type, (const void *)(t->tlr + 0x1F8), 8);
+    if (in_guest(type)) memcpy(&name, (const void *)(type + 0x1A0), 8);
+    return in_guest(name) && *(const char *)name ? (const char *)name : "?";
+}
+static uint64_t thread_cpu_ns(const KThread *t) {
+#ifdef _WIN32
+    FILETIME a, b, k, u;
+    if (!GetThreadTimes((HANDLE)t->host, &a, &b, &k, &u)) return 0;
+    return (((uint64_t)k.dwHighDateTime << 32 | k.dwLowDateTime) + ((uint64_t)u.dwHighDateTime << 32 | u.dwLowDateTime)) * 100;
+#elif defined(__linux__)
+    clockid_t id;
+    struct timespec ts;
+    if (pthread_getcpuclockid(t->host, &id) || clock_gettime(id, &ts)) return 0;
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+#else
+    (void)t;
+    return 0;
+#endif
+}
+void kernel_thread_loads(double secs, char *out, size_t n) {
+    struct { const KThread *t; double load; } top[8];
+    int k = 0;
+    out[0] = 0;
+    pthread_mutex_lock(&g_klock);
+    for (KThread *t = g_threads; t; t = t->anext) {
+        if (!t->started || t->finished) continue;
+        uint64_t now = thread_cpu_ns(t);
+        double load = secs > 0 && now > t->cpu_ns ? (double)(now - t->cpu_ns) / 1e7 / secs : 0;
+        t->cpu_ns = now;
+        if (load < 1) continue;
+        int at = k < 8 ? k++ : 8;
+        for (; at > 0 && top[at - 1].load < load; at--)
+            if (at < 8) top[at] = top[at - 1];
+        if (at < 8) top[at].t = t, top[at].load = load;
+    }
+    size_t o = 0;
+    for (int i = 0; i < k && o < n; i++)
+        o += (size_t)snprintf(out + o, n - o, "%s%.31s %.0f%%", i ? ", " : "", thread_name(top[i].t), top[i].load);
+    pthread_mutex_unlock(&g_klock);
+}
+
 static KThread *thread_new(uint64_t entry, uint64_t arg, uint64_t stack_top, int prio, int core) {
     KThread *t = calloc(1, sizeof *t);
     pthread_cond_init(&t->cond, NULL);
@@ -353,6 +398,7 @@ void kernel_run_main(KThread *t, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t
     thread_start(t);  // the host main thread goes on to run the window event loop
 }
 
+unsigned rt_thread_id(void) { return t_cur ? t_cur->handle : 0; }  // (sampleprof.c timeline_note)
 Cpu *kernel_current_cpu(void) { return t_cur ? &t_cur->cpu : NULL; }
 KThread *kernel_current_thread(void) { return t_cur; }
 
@@ -677,6 +723,18 @@ static void svc_entry(Cpu *c, uint32_t imm, uint64_t pc) {
         return;
     }
     if (trace_svc < 0) trace_svc = getenv("LARECOMP_TRACE_SVC") != NULL;
+    if (g_timeline) {
+        static const char *const names[0x40] = {[0x0B] = "sleep", [0x18] = "wait for objects", [0x1A] = "lock", [0x1C] = "wait for a condition", [0x34] = "wait for an address"};
+        uint64_t t0 = plat_now_ns(), what = imm == 0x1C || imm == 0x34 ? c->x[0] : imm == 0x0B ? c->x[0] : pc;
+        svc_impl(c, imm, pc);
+        if (imm == 0x0B) {  // (who sleeps: the guest's callers)
+            uint64_t fp = c->x[29], lr[5] = {c->x[30]};
+            for (int i = 1; i < 5 && in_guest(fp); i++) lr[i] = ((uint64_t *)fp)[1], fp = ((uint64_t *)fp)[0];
+            LOG("[time] sleep from %llx %llx %llx %llx %llx\n", lr[0], lr[1], lr[2], lr[3], lr[4]);
+        }
+        if (plat_now_ns() - t0 > 300000) timeline_note(imm < 0x40 && names[imm] ? names[imm] : "svc", names[imm & 0x3F] ? what : imm, t0);
+        return;
+    }
     if (!trace_svc) return svc_impl(c, imm, pc);
     uint64_t in[4] = {c->x[0], c->x[1], c->x[2], c->x[3]};
     svc_impl(c, imm, pc);
@@ -735,8 +793,7 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         if (ns <= 0) { sched_yield(); break; }
         for (uint64_t end = plat_now_ns() + (uint64_t)ns, now; !g_rt_unwind && (now = plat_now_ns()) < end;) {
             uint64_t d = end - now < 50000000 ? end - now : 50000000;
-            struct timespec ts = {(time_t)(d / 1000000000), (long)(d % 1000000000)};
-            nanosleep(&ts, NULL);
+            plat_sleep_guest(d);
             g_blocked_ns += plat_now_ns() - now;
         }
         break;

@@ -41,6 +41,7 @@ struct KThread {
     jmp_buf unwind;
     bool started, finished;
     KThread *anext;        // every thread of this boot (g_klock)
+    uint64_t cpu_ns;       // (kernel_thread_loads: its CPU time when last asked)
     uint64_t last_fn, last_fn_lr;  // (debug, with the function profiler on: the last guest function entered)
 };
 
@@ -66,5 +67,6 @@ uint32_t kernel_new_handle(KObject *o);
 void kernel_signal(KObject *o);  // caller holds g_klock
 KEvent *kernel_create_event_pair(uint32_t *writable, uint32_t *readable);
 KThread *kernel_current_thread(void);
+void kernel_thread_loads(double secs, char *out, size_t n);  // "main 41%, ...": each busy thread since the last call
 uint64_t kernel_heap_size(void);  // bytes from HEAP_BASE set by SetHeapSize
 extern uint64_t g_system_resource_size;  // main.npdm's (GetInfo 16; runtime/main.c sets it)

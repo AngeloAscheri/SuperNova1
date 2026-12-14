@@ -133,6 +133,28 @@ void plat_sleep_until_ns(uint64_t t) {
     }
 }
 
+void plat_sleep_guest(uint64_t ns) {
+    static __thread HANDLE timer;
+    static __thread uint64_t woke, busy;  // (the last sleep's end; when it last did more than look for work)
+    uint64_t now = plat_now_ns();
+    if (ns < 50000) {
+        if (now - woke > 5000) busy = now;
+        if (now - busy < 1000000) {
+            while (plat_now_ns() < now + ns) YieldProcessor();
+            woke = plat_now_ns();
+            return;
+        }
+    }
+    if (!timer) {
+        timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+        if (!timer) timer = CreateWaitableTimerExW(NULL, NULL, 0, TIMER_ALL_ACCESS);
+    }
+    LARGE_INTEGER due = {.QuadPart = -(LONGLONG)(ns / 100 ? ns / 100 : 1)};
+    if (timer && SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE)) WaitForSingleObject(timer, INFINITE);
+    else Sleep((DWORD)((ns + 999999) / 1000000));
+    woke = plat_now_ns();
+}
+
 void plat_thread_realtime(uint64_t period_ns) {
     (void)period_ns;
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);

@@ -20,6 +20,19 @@
 #include "../launcher_cli.h"
 #include "../log.h"
 #include "posix.h"
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
+#include <time.h>
+
+void plat_sleep_guest(uint64_t ns) {
+#ifdef __linux__
+    static __thread bool slack;  // (a thread's sleeps may end 50 microseconds late unless it asks for better)
+    if (!slack) slack = true, prctl(PR_SET_TIMERSLACK, 1000ul, 0ul, 0ul, 0ul);
+#endif
+    struct timespec ts = {(time_t)(ns / 1000000000), (long)(ns % 1000000000)};
+    nanosleep(&ts, NULL);
+}
 
 // ---- log
 // The session log (runtime/log.c): user/logs/novarecomp_<date>_<time>.log in the data folder, the newest 10 kept,

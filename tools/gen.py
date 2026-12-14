@@ -558,7 +558,7 @@ class Module:
         return out
 
 
-from patches import PATCHES, VARIANTS
+from patches import PATCHES, VARIANTS, select
 
 
 def write_if_changed(path, text):
@@ -590,6 +590,7 @@ def main():
 
     t0 = time.time()
     m = Module(args.name, args.nso, args.base, args.simd)
+    print(f'{args.name}: {select(m.nso.build_id, args.base)} patches', file=sys.stderr)
     starts = m.boundaries()
     hle = {}
     if args.hle and os.path.exists(args.hle):
