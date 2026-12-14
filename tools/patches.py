@@ -70,9 +70,18 @@ PICTURE = {
     },
 }
 
+def full_resolution(gen, a):
+    """`ldp s1, s0, [x29, #0x18]`, a galaxy's least and most resolution from ScreenResolutionInfo.txt -> 1, 1"""
+    assert gen.word(a) == 0x2D4303A1, f'{a:#x}: {gen.word(a):#x}'
+    return '{ c->v[0] = c->v[1] = 0x3F800000u; }'
+
+
+# ---- Full resolution in every galaxy: the Switch draws some at 0.44 to 0.9 of it, by how busy its GPU is
+RESOLUTION = {'smg1': {0x166048: full_resolution}, 'smg2': {0x2a9958: full_resolution}}
+
 GAMES = {  # main's build id (its first digits) -> its tables
-    '0b4724e22d51a00b': [PICTURE['smg1']],
-    'c3225b609ad4f3ba': [PICTURE['smg2']],
+    '0b4724e22d51a00b': [PICTURE['smg1'], RESOLUTION['smg1']],
+    'c3225b609ad4f3ba': [PICTURE['smg2'], RESOLUTION['smg2']],
 }
 
 
