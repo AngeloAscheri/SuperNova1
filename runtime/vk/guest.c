@@ -362,6 +362,7 @@ GUEST_VK("vkCreateShaderModule", g_vkCreateShaderModule) {
     VkShaderModuleCreateInfo mi = *ci;
     if (fixed) mi.pCode = fixed, mi.codeSize = n * 4;
     c->x[0] = (uint32_t)vkCreateShaderModule(g_vk.dev, &mi, NULL, A(VkShaderModule *, 3));
+    if (ENV("LARECOMP_VK_DUMP_SPIRV")) vk_guest_put((uint64_t)*A(VkShaderModule *, 3), (void *)(uintptr_t)(id + 1));
     free(fixed);
 }
 PASS(vkDestroyShaderModule, 2)
@@ -380,7 +381,12 @@ GUEST_VK("vkCreateGraphicsPipelines", g_vkCreateGraphicsPipelines) {
         if (!p) FATAL("out of memory\n");
         VkPipelineLayout l = A(const VkGraphicsPipelineCreateInfo *, 3)[i].layout;
         *p = (GuestPipe){.layout = l, .sets = (uint32_t)(uintptr_t)vk_guest_get((uint64_t)l)};
-        const VkPipelineVertexInputStateCreateInfo *vi = A(const VkGraphicsPipelineCreateInfo *, 3)[i].pVertexInputState;
+        const VkGraphicsPipelineCreateInfo *pi = A(const VkGraphicsPipelineCreateInfo *, 3) + i;
+        if (ENV("LARECOMP_VK_DUMP_SPIRV"))
+            for (uint32_t k = 0; k < pi->stageCount; k++)
+                LOG("[shader] pipeline %llx: %s %05d.spv\n", (unsigned long long)(uint64_t)A(VkPipeline *, 5)[i], pi->pStages[k].stage == VK_SHADER_STAGE_VERTEX_BIT ? "vertex" : "fragment",
+                    (int)(uintptr_t)vk_guest_get((uint64_t)pi->pStages[k].module) - 1);
+        const VkPipelineVertexInputStateCreateInfo *vi = pi->pVertexInputState;
         for (uint32_t k = 0; vi && k < vi->vertexAttributeDescriptionCount; k++) {
             const VkVertexInputAttributeDescription *d = &vi->pVertexAttributeDescriptions[k];
             if (d->location) continue;

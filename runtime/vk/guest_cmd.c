@@ -33,6 +33,7 @@ typedef struct {
     VkRect2D sc;
     bool vp_set, sc_set, vp_new, sc_new;
     bool movie;                // what's drawn is a movie (tape.h tape_set_movie)
+    VkPipeline pipe;           // (debug: hidden)
 } CbState;
 typedef struct { uint64_t key; void *val; } Slot;
 static Slot *slots;
@@ -102,6 +103,27 @@ static bool listing(void) {
     static int64_t at = -2;
     if (at == -2) at = getenv("LARECOMP_VK_FRAME") ? atoll(getenv("LARECOMP_VK_FRAME")) : -1;
     return at >= 0 && renderer_present_count() == (uint64_t)at;
+}
+// (debug) LARECOMP_VK_HIDE=<frame>:<n>: from that frame on each one leaves out the next n draws (below 0: draws n more
+// and those from <end> on: <frame>:-<n>:<end>), which the log names ("[hide]"): with LARECOMP_SHOT_AT, what draws what
+static bool hidden(VkPipeline pipe, uint32_t count) {
+    static int64_t at = -2, per, end = 1 << 30;
+    static uint64_t frame;
+    static uint32_t no;
+    if (at == -2) {
+        long long a = -1, n = 0;
+        const char *e = getenv("LARECOMP_VK_HIDE");
+        long long z = 1 << 30;
+        if (!e || sscanf(e, "%lld:%lld:%lld", &a, &n, &z) < 2) a = -1;
+        per = n, end = z, at = a;
+    }
+    if (at < 0) return false;
+    uint64_t f = renderer_present_count();
+    if (f != frame) frame = f, no = 0;
+    uint32_t k = no++;
+    if ((int64_t)f < at || (per < 0 ? (int64_t)k < -per * ((int64_t)f - at) || k >= end : k / per != (int64_t)f - at)) return false;
+    LOG("[hide] frame %llu: draw %u, %u vertices, pipeline %llx\n", (unsigned long long)f, k, count, (unsigned long long)(uint64_t)pipe);
+    return true;
 }
 static _Atomic uint32_t list_draws, list_verts;
 static void list_flush(void) {
@@ -281,7 +303,7 @@ GUEST_VK("vkCmdDraw", g_vkCmdDraw) {
         Op *o = tape_op(cb, OP_DRAW);
         o->draw.count = A(uint32_t, 1), o->draw.instances = A(uint32_t, 2), o->draw.first = A(uint32_t, 3), o->draw.first_instance = A(uint32_t, 4), o->draw.base = 0;
     }
-    vkCmdDraw(cb, A(uint32_t, 1), A(uint32_t, 2), A(uint32_t, 3), A(uint32_t, 4));
+    if (!hidden(cb_state(cb)->pipe, A(uint32_t, 1))) vkCmdDraw(cb, A(uint32_t, 1), A(uint32_t, 2), A(uint32_t, 3), A(uint32_t, 4));
 }
 GUEST_VK("vkCmdDrawIndexed", g_vkCmdDrawIndexed) {
     VkCommandBuffer cb = A(VkCommandBuffer, 0);
@@ -291,11 +313,12 @@ GUEST_VK("vkCmdDrawIndexed", g_vkCmdDrawIndexed) {
         Op *o = tape_op(cb, OP_DRAW_INDEXED);
         o->draw.count = A(uint32_t, 1), o->draw.instances = A(uint32_t, 2), o->draw.first = A(uint32_t, 3), o->draw.base = (int32_t)c->x[4], o->draw.first_instance = A(uint32_t, 5);
     }
-    vkCmdDrawIndexed(cb, A(uint32_t, 1), A(uint32_t, 2), A(uint32_t, 3), (int32_t)c->x[4], A(uint32_t, 5));
+    if (!hidden(cb_state(cb)->pipe, A(uint32_t, 1))) vkCmdDrawIndexed(cb, A(uint32_t, 1), A(uint32_t, 2), A(uint32_t, 3), (int32_t)c->x[4], A(uint32_t, 5));
 }
 GUEST_VK("vkCmdBindPipeline", g_vkCmdBindPipeline) {
     VkCommandBuffer cb = A(VkCommandBuffer, 0);
     if (tape_on()) tape_op(cb, OP_PIPE)->pipe = A(VkPipeline, 2);
+    cb_state(cb)->pipe = A(VkPipeline, 2);
     vkCmdBindPipeline(cb, A(VkPipelineBindPoint, 1), A(VkPipeline, 2));
 }
 GUEST_VK("vkCmdBindDescriptorSets", g_vkCmdBindDescriptorSets) {
