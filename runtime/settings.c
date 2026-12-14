@@ -141,6 +141,9 @@ void settings_load(void) {
         KEY("wiimote_mid") sscanf(val, "%f %f", &s->wiimote_mid[0], &s->wiimote_mid[1]);
         KEY("wiimote_area") s->wiimote_area = within(v, 0.2f, 1);
         KEY("wiimote_smooth") s->wiimote_smooth = within(v, 0, 0.9f);
+        KEY("cheat_health") s->cheat_health = n != 0;
+        KEY("cheat_lives") s->cheat_lives = n != 0;
+        KEY("cheat_star_bits") s->cheat_star_bits = n != 0;
         KEY("fast_forward") s->fast_forward = n >= 2 && n <= 4 ? n : 3;
         KEY("language") s->language = one_of(val, g_language_codes, N_LANGUAGES);
         KEY("last_game") s->last_game = n == 1;
@@ -184,6 +187,7 @@ static void write_settings(void *o) {
     if (s->steam_controller_direct) put(o, "steam_controller_direct = 1\n");
     put(o, "wiimote = %d\nwiimote_mid = %.4f %.4f\nwiimote_area = %.2f\nwiimote_smooth = %.2f\n", s->wiimote, s->wiimote_mid[0], s->wiimote_mid[1],
         s->wiimote_area, s->wiimote_smooth);
+    put(o, "cheat_health = %d\ncheat_lives = %d\ncheat_star_bits = %d\n", s->cheat_health, s->cheat_lives, s->cheat_star_bits);
     put(o, "fast_forward = %d\nlanguage = %s\nlast_game = %d\ncheck_updates = %d\n", s->fast_forward, g_language_codes[(unsigned)s->language < N_LANGUAGES ? s->language : 0], s->last_game,
         s->check_updates);
     if (s->mods_order[0]) put(o, "mods_order = %s\n", s->mods_order);

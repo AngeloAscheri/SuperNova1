@@ -46,6 +46,7 @@ typedef struct {
     float wiimote_smooth;  // its pointer's smoothing, 0..0.9
     // Game
     int fast_forward;      // how many times as fast (runtime/hle/skip.c), 2 to 4
+    bool cheat_health, cheat_lives, cheat_star_bits;  // none of them goes down (runtime/hle/cheats.c)
     int language;          // LANG_AUTO or an index into g_language_codes
     int last_game;         // the one played last, 0 or 1: the start screen points at it
     bool check_updates;    // the start screen asks GitHub for a newer release

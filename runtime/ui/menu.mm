@@ -206,6 +206,14 @@ static Page game_page(bool in_game) {
     }
     return p;
 }
+static Page cheats(bool) {
+    Page p;
+    p.name = "Cheats";
+    p.rows.push_back(toggle("Health never goes down", "Enemies still knock Mario about. What ends a life at once still does: a fall, a black hole.", &g_settings.cheat_health));
+    p.rows.push_back(toggle("Lives never run out", "Losing one costs nothing.", &g_settings.cheat_lives));
+    p.rows.push_back(toggle("Star Bits never run out", "Shoot them and feed hungry Lumas, and keep them all.", &g_settings.cheat_star_bits));
+    return p;
+}
 // What the player brings along: saves from an emulator or a Switch, and mods. Only before a game runs (the start screen)
 static const char *const game_names[2] = {"Super Mario Galaxy", "Super Mario Galaxy 2"};
 static std::vector<FoundSave> found;
@@ -294,7 +302,7 @@ static Page files(void) {
     return p;
 }
 std::vector<Page> settings_pages(bool in_game) {
-    std::vector<Page> p = {video(in_game), controls(in_game), buttons(in_game), sound(in_game), game_page(in_game)};
+    std::vector<Page> p = {video(in_game), controls(in_game), buttons(in_game), sound(in_game), game_page(in_game), cheats(in_game)};
     if (!in_game) p.push_back(files());
     return p;
 }
