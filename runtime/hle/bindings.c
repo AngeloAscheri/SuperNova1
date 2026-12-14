@@ -8,6 +8,7 @@
 #include "../hle.h"
 #include "../input_bind.h"
 #include "../settings.h"
+#include "../vk/signs.h"
 
 _Static_assert(PADB_LTRIGGER == SDL_GAMEPAD_BUTTON_COUNT, "trigger pseudo-buttons follow SDL's buttons");
 _Static_assert(BIND_MOUSE_LEFT == SDL_SCANCODE_COUNT, "mouse buttons follow SDL's scancodes");
@@ -93,18 +94,13 @@ const char *bind_pad_label(int host) {
         "Right Fn", "Left Fn", "Touchpad", "Misc 2", "Misc 3", "Misc 4", "Misc 5", "Misc 6", "L2", "R2",
     };
     if (host < 0 || host >= PADB_HOST_COUNT) return "(none)";
-    for (int h = 0; h < 4 && input_pad_type() >= 0; h++)  // (the button that stands for it)
-        if (host < 4 && bind_face(0, h) == host) { host = h; break; }
-    switch (g_settings.button_icons) {  // (the Controls page's "Buttons shown", when not automatic: names too)
-    case 1: return nin[host];
-    case 2: return xb[host];
-    case 3: return ps[host];
+    SignsState s;  // (as the signs: the controller's, or those chosen as "Buttons shown" on the Controls page)
+    signs_state(&s);
+    if (host < 4) {  // (what's printed on it)
+        static const char *const letters[4] = {"A", "B", "X", "Y"}, *const shapes[4] = {"Cross", "Circle", "Square", "Triangle"};
+        return (s.pad == SIGNS_PLAYSTATION ? shapes : letters)[sign_letter(&s, host)];
     }
-    switch (input_pad_type()) {
-    case SDL_GAMEPAD_TYPE_XBOX360: case SDL_GAMEPAD_TYPE_XBOXONE: case SDL_GAMEPAD_TYPE_STANDARD: return xb[host];
-    case SDL_GAMEPAD_TYPE_PS3: case SDL_GAMEPAD_TYPE_PS4: case SDL_GAMEPAD_TYPE_PS5: return ps[host];
-    default: return nin[host];  // (none connected: as a Switch controller's)
-    }
+    return (s.pad == SIGNS_SWITCH ? nin : s.pad == SIGNS_PLAYSTATION ? ps : xb)[host];
 }
 const char *bind_key_label(int sc) {
     if (sc >= BIND_MOUSE_LEFT && sc < BIND_KEY_HOST_COUNT) return k_mouse_names[sc - BIND_MOUSE_LEFT];

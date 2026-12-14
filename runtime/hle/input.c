@@ -93,8 +93,16 @@ void input_mouse_frame(SDL_Window *w) {  // (the event loop, each pass)
     if (hide) SDL_HideCursor(), mouse_moved = 0;
     else SDL_ShowCursor();
 }
-// Every event, before the menu takes its own (runtime/vk/device.c): what's being played with
+// Every event, before the menu takes its own (runtime/vk/device.c, runtime/ui/launcher.mm): what's being played with
+static void use_pad(SDL_Gamepad *p);
 void input_pointer_event(const SDL_Event *e) {
+    const bool button = e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+    if (button || (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && abs(e->gaxis.value) > 20000)) {
+        SDL_Gamepad *p = SDL_GetGamepadFromID(button ? e->gbutton.which : e->gaxis.which);
+        if (p) use_pad(p);
+        keys_last = 0;
+    } else if (e->type == SDL_EVENT_MOUSE_BUTTON_DOWN || (e->type == SDL_EVENT_KEY_DOWN && (e->key.scancode < SDL_SCANCODE_F1 || e->key.scancode > SDL_SCANCODE_F12)))
+        keys_last = 1;
     switch (e->type) {
     case SDL_EVENT_MOUSE_MOTION: case SDL_EVENT_MOUSE_BUTTON_DOWN: {
         const bool click = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -306,7 +314,6 @@ void input_handle_event(const SDL_Event *e) {
     case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
         if (e->key.scancode < SDL_SCANCODE_COUNT) keys_down[e->key.scancode] = e->type == SDL_EVENT_KEY_DOWN;
         if (e->key.scancode == SDL_SCANCODE_F4) speed_hold(e->type == SDL_EVENT_KEY_DOWN);
-        if (e->type == SDL_EVENT_KEY_DOWN && (e->key.scancode < SDL_SCANCODE_F1 || e->key.scancode > SDL_SCANCODE_F12)) keys_last = 1;
         read_keys();
         break;
     case SDL_EVENT_MOUSE_MOTION:
@@ -314,7 +321,6 @@ void input_handle_event(const SDL_Event *e) {
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {
         const bool down = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-        if (down) keys_last = 1;
         mouse_to(e->button.windowID, e->button.x, e->button.y);
         if (e->button.button == SDL_BUTTON_LEFT) {
             if (down) mouse_left_to = sampling + 5;
@@ -347,11 +353,6 @@ void input_handle_event(const SDL_Event *e) {
         read_pad();
         break;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP:
-        if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || (e->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && abs(e->gaxis.value) > 20000)) {
-            SDL_Gamepad *p = SDL_GetGamepadFromID(e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? e->gbutton.which : e->gaxis.which);
-            if (p) use_pad(p);
-            keys_last = 0;
-        }
         read_pad();
         break;
     case SDL_EVENT_GAMEPAD_SENSOR_UPDATE: motion_event(e); break;

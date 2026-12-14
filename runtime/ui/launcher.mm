@@ -31,6 +31,7 @@ bool vk_frame_begin(const float clear[4]);
 void vk_frame_end(const char *shot_path);
 void *vk_frame_cmd(void);
 void input_handle_event(const SDL_Event *e);
+void input_pointer_event(const SDL_Event *e);
 bool input_user_blocked(const SDL_Event *e);
 void menu_apply_window_requests(void *sdl_window);
 const char *rt_version(void);
@@ -369,7 +370,7 @@ static bool frame(int *play) {  // false: quit
     if (screen == SETTINGS) {
         float pw = 1240, ph = 900;
         if (!settings_draw({(W - pw) / 2, (H - ph) / 2 - 20, pw, ph}, false)) screen = MAIN, focus("settings");
-        text(SMALL, 26, W / 2, H - 46, SOFT, "B back     LB / RB pages", 0.5f, true);
+        hints(W / 2, H - 46, settings_hints());
         return true;
     }
     if (screen == HELP) {
@@ -437,6 +438,7 @@ extern "C" void launcher_run(const char *) {
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT) { LOG("window closed\n"); exit(0); }
             if (input_user_blocked(&e)) continue;
+            input_pointer_event(&e);  // (what's being played with: the signs shown)
             if (bind_capture_event(&e)) continue;
             if (!ui::event(&e) || e.type == SDL_EVENT_KEY_UP || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) input_handle_event(&e);
         }

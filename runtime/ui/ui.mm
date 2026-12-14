@@ -13,9 +13,12 @@
 #include "imgui_internal.h"
 extern "C" {
 #include "../paths.h"
+#include "../input_bind.h"
 #include "../rt.h"
+#include "../vk/signs.h"
 bool vk_imgui_init(void);
 uint64_t vk_imgui_texture(const void *rgba, int w, int h);
+void vk_imgui_texture_part(uint64_t id, const void *rgba, int x, int y, int w, int h);
 }
 
 namespace ui {
@@ -316,6 +319,54 @@ void image(uint64_t tex, Box b, float alpha) {
     if (tex) dl->AddImage((ImTextureID)tex, P(b.x, b.y), P(b.x + b.w, b.y + b.h), ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, (int)(255 * alpha)));
 }
 
+// ================================================================== button signs
+// One picture with a place for each, drawn as they're asked for, and again once the device or the bindings have changed
+float sign(int what, float x, float y, float size) {
+    enum { SHEET = 1024, ZW = 100, ZH = 102, ACROSS = SHEET / ZW };  // (1.2 times the games' own size: enough for 4K)
+    static uint64_t sheet;
+    static SignsState was;
+    static bool made[SIGN_COUNT];
+    static std::map<int, int> places;  // (in the order they were first asked for)
+    static double looked = -1;
+    if (looked != now) {  // (once a frame)
+        SignsState is;
+        signs_state(&is);
+        if (memcmp(&is, &was, sizeof is)) was = is, memset(made, 0, sizeof made);
+        looked = now;
+    }
+    if (!sheet) sheet = picture(std::vector<uint8_t>(SHEET * SHEET * 4).data(), SHEET, SHEET);
+    const float w = size * SIGN_W / SIGN_H;
+    if (what < 0 || what >= SIGN_COUNT || !sheet) return w;
+    auto p = places.find(what);
+    if (p == places.end()) {
+        if (places.size() >= ACROSS * (SHEET / ZH)) return w;
+        p = places.insert({what, (int)places.size()}).first;
+    }
+    const int px = p->second % ACROSS * ZW, py = p->second / ACROSS * ZH;
+    if (!made[what]) {
+        std::vector<uint8_t> rgba(ZW * ZH * 4);
+        const Canvas c = {rgba.data(), ZW, ZH, 1.2f, 0, 0, false};
+        sign_draw(&c, &was, what, NULL, NULL);
+        vk_imgui_texture_part(sheet, rgba.data(), px, py, ZW, ZH);
+        made[what] = true;
+    }
+    dl->AddImage((ImTextureID)sheet, P(x, y - size / 2), P(x + w, y + size / 2), ImVec2((float)px / SHEET, (float)py / SHEET),
+                 ImVec2(((float)px + SIGN_W * 1.2f) / SHEET, ((float)py + SIGN_H * 1.2f) / SHEET));
+    return w;
+}
+void hints(float x, float y, const std::vector<Hint> &list, float align, float size, ImU32 color) {
+    const float high = size * 1.62f, wide = high * SIGN_W / SIGN_H, gap = size * 1.5f, near = size * 0.3f;
+    float w = -gap;
+    for (auto &h : list) w += gap + (float)h.signs.size() * (wide + 2) + near + text_width(SMALL, size, h.text);
+    x -= w * align;
+    for (auto &h : list) {
+        for (int s : h.signs) x += sign(s, x, y, high) + 2;
+        x += near;
+        text(SMALL, size, x, y, color, h.text, 0, true);
+        x += text_width(SMALL, size, h.text) + gap;
+    }
+}
+
 // ================================================================== the sky
 static float noise(uint32_t n) {
     n = (n ^ 61) ^ (n >> 16), n *= 9, n ^= n >> 4, n *= 0x27d4eb2d, n ^= n >> 15;
@@ -419,7 +470,13 @@ void rows(const std::string &id, Box b, const std::vector<Row> &list) {
                 for (int k = 0; k < 40 && r.bar() - 0.024f > g; k++) r.step(-1);
                 it.chosen = false;
             }
-        } else if (r.value) text(SMALL, 29, right - vw / 2, my, it.lit && on ? YELLOW : ink, r.value(), 0.5f);
+        } else if (r.value) {
+            const std::string t = r.value();
+            const int s = r.sign ? r.sign() : -1;
+            const float sw = s >= 0 ? 50 : 0, tw = text_width(SMALL, 29, t), x = right - vw / 2 - (sw + tw) / 2;
+            if (s >= 0) sign(s, x - 6, my, 50);
+            text(SMALL, 29, x + sw, my, it.lit && on ? YELLOW : ink, t, 0);
+        }
         if (r.step) {  // the arrows
             for (int d = -1; d <= 1; d += 2) {
                 float x = d < 0 ? right - vw + 8 : right - 8, s = 11 + 3 * it.glow, k = (float)d;
