@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 
 #include "../hle.h"
+#include "../hle/picture.h"
 #include "../settings.h"
 #include "../ui/menu.h"
 #include "../log.h"
@@ -580,7 +581,8 @@ static void draw_frame(int idx, const VkSemaphore *waits, uint32_t nwaits) {
     vk_image_barrier(cb, gsc.im[idx].img, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL);  // (drawn before it's read)
     vk_frame_pass(black);
     present_pipeline();
-    float dw = (float)g_vk.sc_extent.width, dh = (float)g_vk.sc_extent.height, ga = (float)gsc.width / (float)gsc.height;
+    float dw = (float)g_vk.sc_extent.width, dh = (float)g_vk.sc_extent.height;
+    float ga = (float)gsc.width / (float)gsc.height * picture_shape();  // (the shape the game drew this frame in)
     float vw = dw, vh = dh;
     if (dw / dh > ga) vw = dh * ga;
     else vh = dw / ga;
@@ -599,6 +601,7 @@ static void draw_frame(int idx, const VkSemaphore *waits, uint32_t nwaits) {
         const char *e = ENV("LARECOMP_MENU_AT");
         if (e && strtoull(e, NULL, 10) == total_frames + 1) { extern void menu_test_open(void); menu_test_open(); }
     }
+    picture_window(g_vk.sc_extent.width, g_vk.sc_extent.height);  // (for the frames after it)
     menu_render((void *)cb, g_vk.sc_extent.width, g_vk.sc_extent.height);
     bool last = false;
     vk_frame_end(shot_for(total_frames + 1, &last));

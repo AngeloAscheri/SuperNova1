@@ -58,7 +58,6 @@ int rt_mod(int id) { (void)id; return 0; }
 int rt_known_patch(uint64_t addr, uint32_t word) { (void)addr, (void)word; return 0; }
 int rt_file_changes(const char *path, const RtWordChange **out) { (void)path; *out = NULL; return 0; }
 int rt_skip_cinematics(void) { return 0; }
-bool widescreen_allowed(void) { return false; }
 
 // ---- button prompts (runtime/glyphs.h): the game's own icons until Galaxy's are found; what's being played with is
 // still noted (rumble follows it)

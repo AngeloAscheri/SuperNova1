@@ -1,11 +1,77 @@
 """Hand-written replacements for single guest instructions, keyed by guest address (gen.py applies them while lifting).
 
-Super Mario Galaxy (main build id 0B4724E22D51A00B) and Super Mario Galaxy 2 (C3225B609AD4F3BA), both v131072, main at
-MAIN_BASE (runtime/rt.h). The two games' addresses overlap: each game's generator run picks its own table.
+Two games, each with a table of its own, picked by its main's build id (select, called by gen.py): Super Mario Galaxy
+and Super Mario Galaxy 2, both v1.2.0, main at MAIN_BASE (runtime/rt.h). Addresses below are offsets into main.
 
-Each entry maps an address to a function (gen, address) -> C statement that runs in place of that instruction. Any
-change here changes GAMELIB_ID (Makefile): every player's game code is rebuilt after updating.
+Each entry: a function (gen, address) -> C statement that runs in place of that instruction. Any change here changes
+GAMELIB_ID (Makefile): every player's game code is rebuilt after updating.
 """
-
-PATCHES = {}
+MAIN = 0x7640000000
+PATCHES = {}   # the module's being generated (select)
 VARIANTS = {}
+
+
+def own(gen, a):
+    """The instruction's own code, as gen.py would emit it"""
+    from lifter import emit_asm_batch
+    li = gen.lift(a)
+    return emit_asm_batch([li.asm]) if li.kind == 'asm' else li.code
+
+
+def load(reg, was, fn):
+    """`mov wN, #was` (or the movk that completes it) -> wN = fn(was): the game's constant, as runtime has it now"""
+    def patch(gen, a):
+        assert gen.word(a) & 31 == reg and gen.word(a) & 0x7F800000 in (0x52800000, 0x72800000), f'{a:#x}: not a load of w{reg}'
+        assert f'{was >> 16:#x}' in gen.lift(a).code or f'{was:#x}' in gen.lift(a).code, f'{a:#x}: not {was:#x}: {gen.lift(a).code}'
+        return f'{{ extern uint32_t {fn}(uint32_t); c->x[{reg}] = {fn}({was:#x}u); }}'
+    return patch
+
+
+# ---- The picture's shape (runtime/hle/picture.c). Galaxy lays itself out for two: 4:3, 608 units wide, and 16:9, 832
+# (812 in the second game), always 456 high; its camera's aspect is 16 / 9, or that width over that height. A wider
+# window is a third: the same functions, with the window's width.
+PICTURE = {
+    'smg1': {
+        0x1d9ec: load(19, 0x340, 'rt_screen_width'),              # MR::getScreenWidth
+        0x92dcc: load(8, 0x3fe38e39, 'rt_screen_aspect'),         # CameraContext::getAspect
+        0xe73bc: load(8, 0x3fe38e39, 'rt_screen_aspect'),         # ... inlined: CameraContext::updateProjectionMtx
+        0xa25c4: load(8, 0x44500000, 'rt_screen_width_f'),        # screen position -> frame buffer position
+        0x12d39c: load(8, 0x44500000, 'rt_screen_width_f'),       # frame buffer position -> screen position
+        # the 2D's layouts are placed on a 4:3 screen stretched to the picture's; their pieces are squeezed back to
+        # their own shape by 3 / 4 for 16:9 (nw4r's "location adjust"), the ones that should fill it not
+        0x1d468: load(20, 0x3f400000, 'rt_layout_adjust'),        # LayoutManager::calcAnim
+        0x279c60: load(8, 0x3f400000, 'rt_layout_adjust'),        # MR::copyLayoutDrawInfoWithAspect
+        0x2f98e4: load(9, 0x3f3b13b1, 'rt_layout_adjust'),        # (608 / 832)
+        0x2f99a4: load(9, 0x3f3b13b1, 'rt_layout_adjust'),
+        0x13dd0c: load(8, 0x3faa9fbe, 'rt_screen_aspect'),        # (1.333, the same the other way round)
+    },
+    'smg2': {
+        0xe2be4: load(9, 0x32c, 'rt_screen_width'),
+        0x2ffeb8: load(8, 0x3fe3ee09, 'rt_screen_aspect'),
+        0xe2c60: load(8, 0x444b0000, 'rt_screen_width_f'),
+        0xe2cbc: load(8, 0x444b0000, 'rt_screen_width_f'),
+        0x99f78: load(8, 0x3f408312, 'rt_layout_adjust'),
+        # (608 / 812: LayoutManager::calcAnim first)
+        **{a: load(r, 0x3f3faf4a, 'rt_layout_adjust') for a, r in ((0x2553f0, 9), (0x261fec, 9), (0x2620ac, 9), (0x298318, 25),
+                                                                  (0x29858c, 8), (0x29861c, 8), (0x2986a8, 8))},
+        0x2554bc: load(26, 0x3faaf287, 'rt_screen_aspect'),       # (812 / 608)
+        0x25cfec: load(8, 0x3faa9fbe, 'rt_screen_aspect'),        # (1.333)
+    },
+}
+
+GAMES = {  # main's build id (its first digits) -> its tables
+    '0b4724e22d51a00b': [PICTURE['smg1']],
+    'c3225b609ad4f3ba': [PICTURE['smg2']],
+}
+
+
+def select(build_id, base):
+    """The patches of the module with this build id, loaded at base (none for another version, or the SDK)"""
+    PATCHES.clear()
+    VARIANTS.clear()
+    for tables in (t for b, t in GAMES.items() if build_id.startswith(b)):
+        for t in tables:
+            for off, f in t.items():
+                assert base + off not in PATCHES, hex(off)
+                PATCHES[base + off] = f
+    return len(PATCHES)
