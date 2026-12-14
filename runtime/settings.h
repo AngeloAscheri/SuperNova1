@@ -204,6 +204,7 @@ typedef struct {
     int gamecube;        // GC_LAYOUT_*: the GameCube layout's on (runtime/hle/bindings.c bind_gamecube_active)
     int gc_prev_scheme;  // the game's control scheme before the GameCube layout made it Classic (-1: none to restore)
     bool menu_tip_seen;  // the start screen's one-time "how to open the menu" note was shown (first PLAY ever)
+    int last_game;       // the one played last, 0 or 1: the start screen points at it
     bool check_updates;  // the start screen asks GitHub for a newer release (runtime/update.c; Settings > Prelaunch)
     bool setup_all_cores;  // setup compiles the game code on every processor core (on by default); off: half of them,
                            // slower but easier on CPUs that fail under full load (launcher.mm build_game_code)

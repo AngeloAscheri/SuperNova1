@@ -696,6 +696,8 @@ typedef struct {
 } Show;
 static float window_w, window_h;  // the game's picture in the window, pixels
 static _Atomic uint64_t shown_count, shown_gap;
+static _Atomic uint32_t shown_rate_x10;
+double vk_shown_rate(void) { return shown_rate_x10 / 10.0; }
 static double shown_sq, shown_sum;  // (milliseconds between pictures: for their spread)
 static uint32_t shown_n;
 static float game_aspect(float shape) { return (float)gsc.width / (float)gsc.height * shape; }
@@ -762,6 +764,11 @@ static void draw_show(const Show *p) {
         uint64_t now = plat_now_ns(), gap = last_ns ? now - last_ns : 0;
         last_ns = now;
         if (gap > shown_gap) shown_gap = gap;
+        static uint64_t since, n0;
+        if (now - since > 500000000ull) {
+            if (since) shown_rate_x10 = (uint32_t)((double)(shown_count - n0) * 1e10 / (double)(now - since) + 0.5);
+            since = now, n0 = shown_count;
+        }
         if (gap) shown_sq += (double)gap * (double)gap * 1e-12, shown_sum += (double)gap * 1e-6, shown_n++;
     }
     if (last) { log_finish("a test's shot was taken"); fflush(stderr); _exit(0); }
@@ -822,7 +829,8 @@ static Show game_picture(int idx, uint64_t frame) {
 void vk_guest_represent(void) {
     if (gsc.last < 0) { SDL_Delay(16); return; }
     show_wait(show_seq);
-    Show p = game_picture(gsc.last, total_frames);
+    static uint64_t again;  // (test shots: these are numbered from 10000000)
+    Show p = game_picture(gsc.last, 10000000 + again++);
     draw_show(&p);
 }
 void backend_represent(void) { vk_guest_represent(); }
@@ -907,6 +915,13 @@ GUEST_VK("vkQueuePresentKHR", g_vkQueuePresentKHR) {
     }
     if (pi->pResults) pi->pResults[0] = VK_SUCCESS;
     total_frames++;
+    extern bool menu_is_open(void);  // runtime/ui/menu.mm: the game stands still behind it
+    for (bool stood = false; menu_is_open(); stood = true) {
+        if (!stood) between_forget();
+        uint64_t t = plat_now_ns();
+        vk_guest_represent();
+        plat_sleep_until_ns(t + 1000000000ull / (uint64_t)between_rate());
+    }
     extern void input_frame(uint64_t frame);
     input_frame(total_frames);
     extern void fnprof_frame(uint64_t frame);

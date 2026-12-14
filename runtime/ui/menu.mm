@@ -1,0 +1,280 @@
+// The settings' pages, for the start screen and the game, and the menu in the game: F1, or Back + Start on a controller. The
+// game stands still behind it (runtime/vk/guest.c waits while menu_is_open).
+#include <SDL3/SDL.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <atomic>
+
+#include "ui.h"
+extern "C" {
+#include "../hle/game.h"
+#include "../log.h"
+#include "../platform.h"
+#include "../rt.h"
+#include "../settings.h"
+#include "menu.h"
+bool menu_is_open(void);
+void menu_test_open(void);
+bool menu_input_captured(void);
+int menu_keyboard_run(const char *initial, int max_len, char *out, int cap);
+SDL_Window *ui_window(void);
+double vk_shown_rate(void);  // runtime/vk/guest.c: pictures a second, just now
+}
+using namespace ui;
+
+// ================================================================== rows
+static std::string num(double v, const char *unit = "") {
+    char b[40];
+    snprintf(b, sizeof b, "%g%s", v, unit);
+    return b;
+}
+static void changed(void) { settings_save(); }
+
+static Row heading(const char *name) {
+    Row r;
+    r.name = name, r.heading = true;
+    return r;
+}
+static Row toggle(const char *name, const char *help, bool *v, std::function<void()> then = nullptr) {
+    Row r;
+    r.name = name, r.help = help;
+    r.value = [v] { return std::string(*v ? "On" : "Off"); };
+    r.step = [v, then](int) { *v = !*v; if (then) then(); changed(); };
+    return r;
+}
+// one of several: their names, which one it is, and choosing another
+static Row choice(const char *name, const char *help, std::vector<std::string> names, std::function<int()> get, std::function<void(int)> set) {
+    Row r;
+    r.name = name, r.help = help;
+    r.value = [names, get] { int i = get(); return i >= 0 && i < (int)names.size() ? names[(size_t)i] : std::string("?"); };
+    r.step = [names, get, set](int d) {
+        int n = (int)names.size(), i = get();
+        set(((i < 0 ? 0 : i + d) % n + n) % n);
+        changed();
+    };
+    return r;
+}
+static Row slider(const char *name, const char *help, float *v, float lo, float hi, float by, std::function<std::string(float)> show) {
+    Row r;
+    r.name = name, r.help = help;
+    r.value = [v, show] { return show(*v); };
+    r.bar = [v, lo, hi] { return fminf(1, fmaxf(0, (*v - lo) / (hi - lo))); };
+    r.step = [v, lo, hi, by](int d) { *v = fminf(hi, fmaxf(lo, roundf((*v + (float)d * by) / by) * by)); changed(); };
+    return r;
+}
+static Row action(const char *name, const char *help, std::function<void()> go) {
+    Row r;
+    r.name = name, r.help = help, r.choose = go;
+    return r;
+}
+
+// ================================================================== pages
+static int display_rate(void) {
+    SDL_DisplayID d = ui_window() ? SDL_GetDisplayForWindow(ui_window()) : 0;
+    const SDL_DisplayMode *m = d ? SDL_GetCurrentDisplayMode(d) : NULL;
+    return m ? (int)lroundf(m->refresh_rate) : 0;
+}
+static std::atomic<bool> want_fullscreen{false};
+static std::atomic<int> want_close{0}, want_restart{0};
+
+static Page video(bool) {
+    static const int rates[] = {60, 90, 120, 144, 165, 240};
+    static const int lines[] = {0, 720, 1080, 1440, 2160, 2880, 4320, -75, -50};
+    std::vector<std::string> rate_names, line_names;
+    for (int r : rates) rate_names.push_back(num(r) + (r == display_rate() && r > 60 ? " (your display)" : ""));
+    for (int l : lines) line_names.push_back(l == 0 ? "Your window's" : l > 0 ? (l == 2160 ? "4K" : l == 4320 ? "8K" : num(l, " lines")) : num(-l, "% of your window"));
+    Page p;
+    p.name = "Video";
+    p.rows.push_back(choice("Frame rate", "The game moves 60 times a second; above that, the pictures in between are drawn from its own. Smoother, and shown up to "
+                            "a 60th of a second later. Choose what your display can show.",
+                            rate_names,
+                            [] { for (int i = 0; i < 6; i++) if (rates[i] == g_settings.frame_rate) return i; return 0; },
+                            [](int i) { g_settings.frame_rate = rates[i]; }));
+    p.rows.push_back(choice("Resolution", "How finely the game is drawn. Your window's: a pixel for each of its own. More is smoother edges for more of the GPU's time.",
+                            line_names,
+                            [] {
+                                int m = g_settings.res_mode;
+                                if (m == RES_Q75) return 7;
+                                if (m == RES_Q50 || m == RES_Q25) return 8;
+                                if (m == RES_FIXED) for (int i = 1; i < 7; i++) if (lines[i] == g_settings.res_lines) return i;
+                                return 0;
+                            },
+                            [](int i) {
+                                g_settings.res_mode = i == 0 ? RES_MATCH : i == 7 ? RES_Q75 : i == 8 ? RES_Q50 : RES_FIXED;
+                                if (lines[i] > 0) g_settings.res_lines = lines[i];
+                            }));
+    p.rows.push_back(choice("Picture shape", "As wide as the window: you see more of the galaxy to the sides, up to 32:9. 16:9: as on the Switch, with bars in a wider window.",
+                            {"As wide as the window", "16:9"}, [] { return g_settings.aspect == ASPECT_UNLOCKED ? 0 : 1; },
+                            [](int i) { g_settings.aspect = i ? ASPECT_ORIGINAL : ASPECT_UNLOCKED; }));
+    p.rows.push_back(toggle("Fullscreen", "The whole screen, or a window.", &g_settings.fullscreen, [] { want_fullscreen = true; }));
+    p.rows.push_back(choice("V-Sync", "On: no tearing, shown as soon as can be. Strict: each picture waits its turn, the evenest when the frame rate is just your "
+                            "display's. Off: the least delay, but it may tear.",
+                            {"On", "Strict", "Off"}, [] { return g_settings.vsync_mode == VSYNC_IMMEDIATE ? 2 : g_settings.vsync_mode == VSYNC_FIFO ? 1 : 0; },
+                            [](int i) { g_settings.vsync_mode = i == 2 ? VSYNC_IMMEDIATE : i == 1 ? VSYNC_FIFO : VSYNC_MAILBOX; g_settings.vsync = i != 2; }));
+    p.rows.push_back(toggle("Show the frame rate", "Pictures a second, in the corner.", &g_settings.show_fps));
+    return p;
+}
+static Page controls(bool) {
+    auto percent = [](float v) { return num(roundf(v), "%"); };
+    auto share = [](float v) { return num(roundf(v * 100), "%"); };
+    Page p;
+    p.name = "Controls";
+    p.rows.push_back(heading("Star Pointer"));
+    p.rows.push_back(toggle("Pointer on the left stick", "Hold R and the left stick moves the Star Pointer while Mario stands still; tap R to put it back in the middle. "
+                            "A controller with a gyro points with it as well.", &g_settings.stick_pointer));
+    Row speed = slider("Pointer speed", "How fast the stick moves it.", &g_settings.stick_pointer_speed, 25, 400, 25, percent);
+    speed.enabled = [] { return g_settings.stick_pointer; };
+    p.rows.push_back(speed);
+    p.rows.push_back(toggle("Motion controls", "The controller's gyro points, tilts and spins, as a Joy-Con's does. Off if it drifts or the controller lies on a table.", &g_settings.gyro));
+    p.rows.push_back(heading("Controller"));
+    p.rows.push_back(choice("Face buttons", "By their labels: A is A wherever it is. As on a Switch: by place, A on the right. Xbox: A at the bottom.",
+                            {"By their labels", "As on a Switch", "As on an Xbox"}, [] { return g_settings.face_buttons; }, [](int i) { g_settings.face_buttons = i; }));
+    p.rows.push_back(slider("Left stick's dead zone", "How far it has to move before anything does. More if Mario walks on his own.", &g_settings.deadzone[0], 0, DEADZONE_MAX, 0.01f, share));
+    p.rows.push_back(slider("Right stick's dead zone", "The same for the camera.", &g_settings.deadzone[1], 0, DEADZONE_MAX, 0.01f, share));
+    p.rows.push_back(toggle("Rumble", "The controller shakes when the game says so.", &g_settings.rumble));
+    Row strength = slider("Rumble strength", "", &g_settings.rumble_strength, 0, RUMBLE_STRENGTH_MAX, 0.1f, share);
+    strength.enabled = [] { return g_settings.rumble; };
+    p.rows.push_back(strength);
+    return p;
+}
+static Page sound(bool) {
+    Page p;
+    p.name = "Sound";
+    p.rows.push_back(slider("Volume", "", &g_settings.volume, 0, 1, 0.05f, [](float v) { return num(roundf(v * 100), "%"); }));
+    p.rows.push_back(choice("Speakers", "The game's sound is made for six speakers. Automatic: what your sound device has.", {"Automatic", "Stereo", "5.1", "7.1"},
+                            [] { return g_settings.speakers; }, [](int i) { g_settings.speakers = i; }));
+    return p;
+}
+static Page game_page(bool in_game) {
+    std::vector<std::string> names(g_language_names, g_language_names + N_LANGUAGES);
+    Page p;
+    p.name = "Game";
+    p.rows.push_back(choice("Language", in_game ? "The game's text. From the next start on." : "The game's text. Automatic: your computer's language.", names,
+                            [] { return g_settings.language; }, [](int i) { g_settings.language = i; }));
+    p.rows.push_back(toggle("Show it on Discord", "Your Discord profile says which Galaxy you're playing.", &g_settings.discord));
+    if (!in_game) p.rows.push_back(toggle("Look for updates", "The start screen asks GitHub for a newer NovaRecomp.", &g_settings.check_updates));
+    if (in_game) {
+        p.rows.push_back(heading("Leave"));
+        p.rows.push_back(action("Back to the start screen", "Ends the game. It keeps what it last saved; anything since then is lost.", [] { want_restart = 1; }));
+        p.rows.push_back(action("Quit", "Closes NovaRecomp. The game keeps what it last saved; anything since then is lost.", [] { want_restart = 2; }));
+    }
+    return p;
+}
+std::vector<Page> settings_pages(bool in_game) { return {video(in_game), controls(in_game), sound(in_game), game_page(in_game)}; }
+
+static int tab;
+bool settings_draw(Box b, bool in_game) {
+    std::vector<Page> pages = settings_pages(in_game);
+    panel(b);
+    int n = (int)pages.size();
+    if (pressed(TAB_LEFT)) tab = (tab + n - 1) % n, focus("");
+    if (pressed(TAB_RIGHT)) tab = (tab + 1) % n, focus("");
+    float w = (b.w - 88 - (float)(n - 1) * 18) / (float)n;
+    for (int i = 0; i < n; i++) {
+        Box t = {b.x + 44 + (float)i * (w + 18), b.y + 32, w, 62};
+        Item it = item("tab/" + pages[(size_t)i].name, t);
+        if (it.chosen) tab = i;
+        pill(t, i == tab ? fmaxf(0.85f, it.glow) : it.glow * 0.6f);
+        text(NORMAL, 31, t.x + t.w / 2, t.y + t.h / 2, INK, pages[(size_t)i].name, 0.5f);
+    }
+    const Page &p = pages[(size_t)tab];
+    rows("page/" + p.name, {b.x + 50, b.y + 118, b.w - 112, b.h - 138}, p.rows);
+    if (focused(""))  // (a new page: its first row)
+        for (auto &r : p.rows) if (!r.heading) { focus("page/" + p.name + "/" + r.name); break; }
+    return !pressed(BACK);
+}
+
+// ================================================================== in the game
+static std::atomic<bool> open_now{false};
+static std::atomic<uint64_t> closed_at{0};
+static void set_open(bool on) {
+    if (open_now == on) return;
+    open_now = on;
+    if (on) focus("");
+    else closed_at = plat_now_ns();
+    LOG("[menu] %s\n", on ? "opened" : "closed");
+}
+extern "C" bool menu_is_open(void) { return open_now; }
+// (the buttons that close it aren't the game's: not until they're let go, at most a quarter of a second)
+extern "C" bool menu_input_captured(void) { return open_now || (closed_at && plat_now_ns() - closed_at < 250000000ull); }
+extern "C" void menu_test_open(void) { set_open(true); }
+
+extern "C" bool menu_handle_event(const SDL_Event *e) {
+    static bool back_down, start_down;
+    if (e->type == SDL_EVENT_KEY_DOWN && e->key.scancode == SDL_SCANCODE_F1 && !e->key.repeat) { set_open(!open_now); return true; }
+    if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e->type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
+        const bool down = e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        if (e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK) back_down = down;
+        if (e->gbutton.button == SDL_GAMEPAD_BUTTON_START) start_down = down;
+        if (down && back_down && start_down) { set_open(!open_now); return open_now; }
+        if (open_now && down && e->gbutton.button == SDL_GAMEPAD_BUTTON_START) { set_open(false); return true; }
+    }
+    if (!open_now) return false;
+    if (ui::event(e)) {
+        // (what's let go reaches the game too: it would hold the button else)
+        return e->type != SDL_EVENT_KEY_UP && e->type != SDL_EVENT_GAMEPAD_BUTTON_UP && e->type != SDL_EVENT_GAMEPAD_AXIS_MOTION;
+    }
+    return e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+}
+extern "C" void menu_apply_window_requests(void *w) {
+    if (want_fullscreen.exchange(false)) SDL_SetWindowFullscreen((SDL_Window *)w, g_settings.fullscreen);
+    switch (want_restart.exchange(0)) {
+    case 1:
+        SDL_setenv_unsafe("LARECOMP_START_SCREEN", "1", 1);
+#ifdef _WIN32
+        _putenv_s("LARECOMP_START_SCREEN", "1");
+#endif
+        log_finish("back to the start screen");
+        fflush(stderr);
+        plat_exec(NULL);
+        break;
+    case 2: LOG("[menu] quit\n"); exit(0);
+    default: break;
+    }
+}
+
+// (test) LARECOMP_UI_KEYS=<picture>:<key>,...: keys pressed at those pictures of the interface's own
+void ui_test_keys(void) {
+    static const char *const names[] = {"", "up", "down", "left", "right", "ok", "back", "tableft", "tabright", "menu"};
+    static long n;
+    n++;
+    const char *e = getenv("LARECOMP_UI_KEYS");
+    while (e && *e) {
+        char *end;
+        long at = strtol(e, &end, 10);
+        if (*end != ':') break;
+        const char *k = end + 1, *stop = strchr(k, ',');
+        size_t l = stop ? (size_t)(stop - k) : strlen(k);
+        if (at == n)
+            for (int i = 1; i < 10; i++) if (strlen(names[i]) == l && !strncmp(k, names[i], l)) press((Key)i);
+        e = stop ? stop + 1 : NULL;
+    }
+}
+
+extern "C" void menu_render(void *cmd, uint32_t w, uint32_t h) {
+    const bool show = open_now;
+    if (!show && !g_settings.show_fps) return;
+    if (show) ui_test_keys();
+    if (!begin((float)w, (float)h)) return;
+    if (show) {
+        dl->AddRectFilled(ImVec2(0, 0), ImVec2((float)w, (float)h), IM_COL32(0, 8, 30, 120));
+        float pw = 1240, ph = 900;
+        if (!settings_draw({(W - pw) / 2, (H - ph) / 2 - 20, pw, ph}, true)) set_open(false);
+        text(SMALL, 26, W / 2, H - 46, SOFT, "B back     LB / RB pages     Back + Start or F1 closes", 0.5f, true);
+    }
+    if (g_settings.show_fps) {
+        char t[40];
+        snprintf(t, sizeof t, "%.0f", vk_shown_rate());
+        text(NORMAL, 32, 28, 36, IM_COL32(255, 236, 120, 255), t, 0, true);
+    }
+    end(cmd);
+}
+
+// ---- the system keyboard the game may ask for (swkbd.c): neither Galaxy names anything with it
+extern "C" int menu_keyboard_run(const char *initial, int max_len, char *out, int cap) {
+    (void)initial, (void)max_len;
+    if (cap) out[0] = 0;
+    return 0;
+}

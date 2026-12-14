@@ -38,7 +38,7 @@ Settings g_settings = {
     .deadzone = {0.05f, 0.05f},
     .movie_audio = true,
     .show_fps = false,
-    .frame_rate = 30,
+    .frame_rate = 60,
     .color_filter = true,
     .sharpening = false,
     .fine_lighting = true,
@@ -255,16 +255,7 @@ void settings_load(void) {
             g_settings.straight_deg = atoi(val) < 0 ? 0 : atoi(val) > STRAIGHT_MAX ? STRAIGHT_MAX : atoi(val);
         else if (!strcmp(key, "movie_audio")) g_settings.movie_audio = atoi(val) != 0;
         else if (!strcmp(key, "show_fps")) g_settings.show_fps = atoi(val) != 0;
-        else if (!strcmp(key, "game_fps")) {
-            int f = atoi(val);
-            g_settings.frame_rate = f == 60 || f == 90 || f == 120 || f == 144 ? f : 30;
-        }
-        else if (!strcmp(key, "frame_rate")) {
-            // (before 2026-11-29 the presenting rate, the game running at half of it: 30 and 60 kept the game's speed
-            // - 30 is its own now - and 90 or 120 sped it up, which the 60 FPS mod now does properly)
-            int r = atoi(val);
-            g_settings.frame_rate = r == 90 || r == 120 || r == 0 ? 60 : 30;
-        }
+        else if (!strcmp(key, "frame_rate")) { int r = atoi(val); g_settings.frame_rate = r >= 60 && r <= 480 ? r : 60; }
         else if (!strcmp(key, "mod_lod")) g_settings.mod_lod = atoi(val) != 0;
         else if (!strcmp(key, "mod_res"))  // (8K not yet: the game stops in the Glitz Pit - menu.mm)
             g_settings.mod_res = atoi(val) >= 0 && atoi(val) < GAME_RES_N && atoi(val) != GAME_RES_8K ? atoi(val) : 0;
@@ -400,6 +391,7 @@ void settings_load(void) {
                 if (!strcmp(val, g_language_codes[i])) g_settings.language = i;
         }
         else if (!strcmp(key, "menu_tip_seen")) g_settings.menu_tip_seen = atoi(val) != 0, tip_key = true;
+        else if (!strcmp(key, "last_game")) g_settings.last_game = atoi(val) == 1;
         else if (!strcmp(key, "check_updates")) g_settings.check_updates = atoi(val) != 0;
         else if (!strcmp(key, "setup_all_cores")) g_settings.setup_all_cores = atoi(val) != 0;
         else if (!strcmp(key, "discord_status")) g_settings.discord = atoi(val) != 0;
@@ -471,7 +463,7 @@ static void write_settings(void *o) {
     put(o, "left_stick_straight = %d\n", g_settings.straight_deg);
     put(o, "movie_audio = %d\n", g_settings.movie_audio);
     put(o, "show_fps = %d\n", g_settings.show_fps);
-    put(o, "game_fps = %d\n", g_settings.frame_rate);
+    put(o, "frame_rate = %d\n", g_settings.frame_rate);
     put(o, "mod_res = %d\n", g_settings.mod_res);
     put(o, "mod_lod = %d\nmod_light_fix = %d\ncolor_filter = %d\ngame_sharpening = %d\nfine_lighting = %d\n", g_settings.mod_lod,
         g_settings.mod_light_fix, g_settings.color_filter, g_settings.sharpening, g_settings.fine_lighting);
@@ -548,6 +540,7 @@ static void write_settings(void *o) {
             names[1], names[2]);
     }
     put(o, "menu_tip_seen = %d\n", g_settings.menu_tip_seen);
+    put(o, "last_game = %d\n", g_settings.last_game);
     put(o, "check_updates = %d\n", g_settings.check_updates);
     put(o, "setup_all_cores = %d\n", g_settings.setup_all_cores);
     bind_settings_save(put, o);

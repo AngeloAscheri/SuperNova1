@@ -1,0 +1,74 @@
+// The interface's own small toolkit, for the start screen (launcher.mm) and the menu in the game (menu.mm): Galaxy's menus
+// on Dear ImGui's drawing. White pills with a cyan edge for buttons, blue when the star points at them; teal panels; the
+// night sky behind. Everything that can be chosen is an item: the arrow keys, a controller or the mouse go to it alike.
+#pragma once
+#include <stdint.h>
+
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "imgui.h"
+typedef union SDL_Event SDL_Event;
+
+namespace ui {
+enum Key { NONE, UP, DOWN, LEFT, RIGHT, OK, BACK, TAB_LEFT, TAB_RIGHT, MENU };
+
+// Input (any thread): what an event means here. False: nothing to the interface
+bool event(const SDL_Event *e);
+void press(Key k);       // (tests, and the keys above)
+bool pressed(Key k);     // this frame, and nothing has used it yet: used now
+bool mouse_shown(void);  // (it hides after ten seconds without moving)
+
+// A frame: begin, items and drawing, end (which draws it into the window's command buffer)
+bool begin(float w, float h);
+void end(void *cmd);
+extern ImDrawList *dl;
+extern float S;      // pixels in a unit: 1080 units are the window's height, or what keeps 4:3 in a narrow one
+extern float W, H;   // the window in units
+extern double now;   // seconds
+inline ImVec2 P(float x, float y) { return ImVec2(x * S, y * S); }  // units -> pixels
+
+enum Font { SMALL, NORMAL, LARGE };
+float text_width(Font f, float size, const std::string &t);
+// align: 0 left, 0.5 centered, 1 right of x; y: the line's middle
+void text(Font f, float size, float x, float y, ImU32 color, const std::string &t, float align = 0, bool shadow = false);
+float text_wrapped(Font f, float size, float x, float y, float width, ImU32 color, const std::string &t);  // y: its top; its height
+
+struct Box { float x, y, w, h; };
+// An item: whether it's the one pointed at; chosen: OK or a click on it this frame
+struct Item { bool lit, chosen; int step; float glow; };  // step: left / right on it (sides), glow: 0..1, how lit it looks
+Item item(const std::string &id, Box b, bool sides = false);
+void focus(const std::string &id);
+bool focused(const std::string &id);
+
+void pill(Box b, float glow, bool enabled = true);  // a button's body
+bool button(const std::string &id, Box b, const std::string &label, float size = 34, bool enabled = true);
+void panel(Box b, const std::string &title = "");
+void star(float x, float y, float r, ImU32 fill, ImU32 edge, float turn = 0);  // a Galaxy star, rounded
+void sky(float dim = 0);                                                      // the background; dim: 0 as it is .. 1 black
+uint64_t picture(const void *rgba, int w, int h);                             // a texture
+void image(uint64_t tex, Box b, float alpha = 1);
+
+// A list of settings, the same in the game and at the start screen: rows with a name, a value that left and right (or the
+// mouse) change, and a line on what it does for the one pointed at. Scrolls.
+struct Row {
+    std::string name, help;
+    std::function<std::string()> value;  // none: a button
+    std::function<void(int)> step;       // -1, +1
+    std::function<void()> choose;        // OK on it
+    std::function<float()> bar;          // a slider's place, 0..1
+    std::function<bool()> enabled;
+    bool heading = false;
+};
+void rows(const std::string &id, Box b, const std::vector<Row> &list);
+
+static const ImU32 INK = IM_COL32(40, 48, 66, 255), WHITE = IM_COL32(255, 255, 255, 255), CYAN = IM_COL32(0, 214, 240, 255),
+                   YELLOW = IM_COL32(255, 222, 70, 255), SOFT = IM_COL32(200, 232, 244, 255), RED = IM_COL32(255, 140, 128, 255);
+}  // namespace ui
+
+// The settings, page by page (menu.mm), for both places
+struct Page { std::string name; std::vector<ui::Row> rows; };
+std::vector<Page> settings_pages(bool in_game);
+// The tabs and the page under them, in a panel: both places' settings. False: back was pressed
+bool settings_draw(ui::Box b, bool in_game);
