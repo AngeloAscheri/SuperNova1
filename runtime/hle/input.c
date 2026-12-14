@@ -14,6 +14,7 @@
 #include "../glyphs.h"
 #include "../hle.h"
 #include "../vk/renderer.h"
+#include "pointer.h"
 #include "../settings.h"
 #include "../input_bind.h"
 #include "wiimote.h"
@@ -1056,6 +1057,23 @@ static void fill_state(Cpu *c) {
     int32_t krx = key_ease(key_rx, 0), kry = key_ease(key_ry, 1);  // (keyboard only: the turning keys ease in)
     int32_t rx = clamp_axis((menu ? 0 : krx + prx + mouse_rx + wm_rx) + script_rx);
     int32_t ry = clamp_axis((menu ? 0 : kry + pry + mouse_ry + wm_ry) + script_ry);
+    // Stick pointer (runtime/hle/pointer.c): R held, the left stick moves the Star Pointer and Mario stands still. R puts
+    // the pointer back in the middle for as long as the game sees it held, so it's held back, but for a moment: as it's
+    // pressed with a gyro moving the pointer (as on the Switch), else as it's let go, if the stick wasn't used meanwhile.
+    if (g_settings.stick_pointer) {
+        extern bool motion_available(void);
+        static bool held, used;
+        static int pulse;  // (reads left that the game sees R)
+        bool r = !menu && (b & 1ull << BTN_R);
+        if (r && !held) used = false, pulse = motion_available() ? 6 : 0;
+        if (r && (lx || ly)) used = true;
+        if (!r && held && !used && !menu && !motion_available()) pulse = 6;
+        held = r;
+        pointer_stick(r ? lx / 32767.0f : 0, r ? ly / 32767.0f : 0);
+        if (r) lx = ly = 0;
+        b &= ~(1ull << BTN_R);
+        if (pulse > 0) pulse--, b |= 1ull << BTN_R;
+    }
     static long stick_log = -2;  // (debug) LARECOMP_LOG_STICKS=<n>: the sticks the game gets, every n-th read
     if (stick_log == -2) stick_log = getenv("LARECOMP_LOG_STICKS") ? atol(getenv("LARECOMP_LOG_STICKS")) : 0;
     if (stick_log > 0 && sampling % stick_log == 0) LOG("[input] sticks %d %d  %d %d\n", lx, ly, rx, ry);

@@ -7,6 +7,7 @@
 #include "../settings.h"
 #include "../glyphs.h"
 #include "game.h"
+#include "pointer.h"
 
 static const GameInfo k_games[] = {
     {"smg1", "Super Mario Galaxy", 0x010099C022B96000ull, "0b4724e22d51a00b"},
@@ -24,6 +25,7 @@ bool game_select(const char *id) {
 void game_hooks_init(void) {  // (each boot, after dispatch_init)
     extern void motion_hooks_init(void);  // runtime/hle/motion.c
     motion_hooks_init();
+    pointer_hooks_init();
 }
 
 // ---- where the player is: not known yet

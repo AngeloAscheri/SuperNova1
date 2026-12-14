@@ -836,6 +836,19 @@ void motion_hooks_init(void) {  // (each boot: runtime/hle/game.c game_hooks_ini
 }
 
 static bool sensor_on(void) { return g_settings.gyro && motion_available(); }
+// No gyro (or Gyro off), with the stick pointer on: the game sees a controller held level and still. Without any
+// sensor its pointer goes away again as soon as R has brought it up.
+static bool level_on(void) { return !sensor_on() && g_settings.stick_pointer; }
+static void level_state(SixAxisState *s) {
+    static int64_t sampling;
+    const float sn = 0.01f, cs = 0.99995f;  // (a little tilt: exactly level, the game takes the sensor for missing)
+    const float dir[9] = {1, 0, 0, 0, cs, sn, 0, -sn, cs};
+    memcpy(s->dir, dir, sizeof dir);
+    s->accel[1] = -sn, s->accel[2] = -cs;
+    s->delta_time = 5000000;
+    s->sampling = ++sampling;
+    s->attributes = 1;
+}
 
 // GetSixAxisSensorHandles(handles*, count, const NpadId&, NpadStyleSet): FullKey / Handheld / JoyDual give one
 // sensor per controller half; handle = style index, player, device (as the vibration handles: input.c)
@@ -865,6 +878,7 @@ HLE_FUNC("_ZN2nn3hid21GetSixAxisSensorStateEPNS0_18SixAxisSensorStateERKNS0_19Si
     SixAxisState *s = (SixAxisState *)(uintptr_t)c->x[0];
     memset(s, 0, sizeof *s);
     s->dir[0] = s->dir[4] = s->dir[8] = 1;
+    if (level_on()) { level_state(s); return; }
     if (!sensor_on()) return;  // (disconnected: attributes 0)
     if (wiimote_drives()) {
         extern uint64_t vk_frame_counter(void);
@@ -937,7 +951,7 @@ HLE_FUNC("_ZN2nn3hid21IsSixAxisSensorAtRestERKNS0_19SixAxisSensorHandleE", hid_s
     pthread_mutex_lock(&g_lock);
     bool rest = wiimote_drives() ? wm.still_s > 1.5f && !game_in_play() : m.still_s > 1.5f;
     pthread_mutex_unlock(&g_lock);
-    c->x[0] = env >= 0 ? env : !sensor_on() || rest;
+    c->x[0] = env >= 0 ? env : level_on() ? 0 : !sensor_on() || rest;
     if (getenv("LARECOMP_LOG_REST")) {  // (debug) who asks, and what it's told, on each change per caller
         extern uint64_t vk_frame_counter(void);
         static uint64_t lr[8]; static int ans[8], n;
