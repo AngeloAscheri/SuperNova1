@@ -537,7 +537,7 @@ static void present_pipeline(void) {
         VkDescriptorSetLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1, .pBindings = &b};
         VK_CHECK(vkCreateDescriptorSetLayout(g_vk.dev, &li, NULL, &set_layout));
         VkPipelineLayoutCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &set_layout,
-                                         .pushConstantRangeCount = 1, .pPushConstantRanges = &(VkPushConstantRange){VK_SHADER_STAGE_FRAGMENT_BIT, 0, 8}};
+                                         .pushConstantRangeCount = 1, .pPushConstantRanges = &(VkPushConstantRange){VK_SHADER_STAGE_FRAGMENT_BIT, 0, 12}};
         VK_CHECK(vkCreatePipelineLayout(g_vk.dev, &pi, NULL, &pipe_layout));
         VkDescriptorPoolSize ps = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SETS};
         VkDescriptorPoolCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
@@ -550,8 +550,9 @@ static void present_pipeline(void) {
         "void main() { uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2); gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0); }\n";
     static const char fs[] =
         "#version 450\nlayout(location = 0) in vec2 uv;\nlayout(location = 0) out vec4 color;\n"
-        "layout(binding = 0) uniform sampler2D img;\nlayout(push_constant) uniform P { float over, from; };\n"
+        "layout(binding = 0) uniform sampler2D img;\nlayout(push_constant) uniform P { float over, from, gamma; };\n"
         "void main() {\n    color = vec4(texture(img, uv).rgb, 1.0);\n"
+        "    if (gamma != 1.0) color.rgb = pow(clamp(color.rgb, 0.0, 1.0), vec3(1.0 / gamma));\n"
         "    if (over > 0.0) {\n"  // (HDR: hdr.c)
         "        float k = smoothstep(from, 1.0, max(color.r, max(color.g, color.b)));\n"
         "        color.rgb *= pow(1.0 + over * k * k, 1.0 / 2.2);\n    }\n}\n";
@@ -760,8 +761,9 @@ static void draw_show(const Show *p) {
     vkCmdSetViewport(cb, 0, 1, &vp);
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, show_pipe);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe_layout, 0, 1, set, 0, NULL);
-    float light[2];
+    float light[3];  // (HDR's two, then the Video page's gamma: the middle tones, black and white kept)
     vk_hdr_show(light);
+    light[2] = g_settings.gamma >= 0.5f && g_settings.gamma <= 1.5f ? g_settings.gamma : 1.0f;
     vkCmdPushConstants(cb, pipe_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof light, light);
     if (!skip_running()) vkCmdDraw(cb, 3, 1, 0, 0);
     vkCmdSetScissor(cb, 0, 1, &(VkRect2D){{0, 0}, g_vk.sc_extent});

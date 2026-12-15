@@ -121,6 +121,8 @@ static Page video(bool) {
                             "display's. Off: the least delay, but it may tear.",
                             {"On", "Strict", "Off"}, [] { return g_settings.vsync_mode == VSYNC_IMMEDIATE ? 2 : g_settings.vsync_mode == VSYNC_FIFO ? 1 : 0; },
                             [](int i) { g_settings.vsync_mode = i == 2 ? VSYNC_IMMEDIATE : i == 1 ? VSYNC_FIFO : VSYNC_MAILBOX; }));
+    p.rows.push_back(slider("Gamma", "Lightens or darkens the picture's middle tones; black and white stay as they are. 1: as the game makes it.",
+                            &g_settings.gamma, 0.5f, 1.5f, 0.05f, [](float v) { char b[16]; snprintf(b, sizeof b, "%.2f", v); return std::string(b); }));
     p.rows.push_back(toggle("Show the frame rate", "Pictures a second, in the corner.", &g_settings.show_fps));
     p.rows.push_back(heading("HDR"));
     p.rows.push_back(toggle("HDR", "Stars, fire and glows brighter than white, on a display that has HDR switched on in the system's settings. From the next start on.", &g_settings.hdr));
@@ -146,9 +148,8 @@ static Page controls(bool) {
     Row speed = slider("Pointer speed", "How fast the stick moves it.", &g_settings.stick_pointer_speed, 25, 400, 25, percent);
     speed.enabled = [] { return g_settings.stick_pointer; };
     p.rows.push_back(speed);
-    p.rows.push_back(choice("Yoshi's aim", "Galaxy 2. Automatic: his tongue goes for the nearest thing on the screen it can grab, and the pointer is hidden while "
-                            "you ride him. Light and Strong: what's near the pointer counts as pointed at (Strong: a third of the screen around it).",
-                            {"Off", "Light", "Strong", "Automatic"},
+    p.rows.push_back(choice("Yoshi's aim", "Galaxy 2: what Yoshi's tongue can grab counts as pointed at when the pointer is near it, the nearest first. "
+                            "Light: close by. Strong: a third of the screen around the pointer.", {"Off", "Light", "Strong"},
                             [] { return g_settings.yoshi_aim; }, [](int i) { g_settings.yoshi_aim = i; }));
     p.rows.push_back(choice("Tilt with the left stick", "A ray, a star ball or a glider is steered by tilting the controller. The left stick does it instead: "
                             "by itself where the controller has no gyro, or always.", {"Without a gyro", "Always", "Never"},
@@ -223,6 +224,8 @@ static Page game_page(bool in_game) {
     p.rows.push_back(choice("Fast-forward", ("How fast the game runs while F4 is held, or " + on_pad + " on a controller. " + bind_pad_label(g_bind_pad[BIND_PLUS]) + ", or " +
                                              bind_key_label(g_bind_key[BIND_PLUS]) + " on the keyboard, skips a cutscene.").c_str(),
                             {"2 times", "3 times", "4 times"}, [] { return g_settings.fast_forward - 2; }, [](int i) { g_settings.fast_forward = i + 2; }));
+    p.rows.push_back(toggle("Yoshi's tongue aims itself", "Galaxy 2: riding Yoshi, his tongue goes for the nearest thing on the screen it can grab, and the "
+                            "pointer is hidden until you get off. Off: the pointer aims it, with the Controls page's Yoshi's aim.", &g_settings.yoshi_auto));
     if (!in_game) p.rows.push_back(toggle("Look for updates", "The start screen asks GitHub for a newer Nova.", &g_settings.check_updates));
     if (in_game) {
         p.rows.push_back(heading("Leave"));
@@ -334,7 +337,7 @@ static Page files(void) {
 }
 Page achievements_page(bool in_game);  // (achievements_ui.mm)
 std::vector<Page> settings_pages(bool in_game) {
-    std::vector<Page> p = {video(in_game), controls(in_game), buttons(in_game), sound(in_game), game_page(in_game), cheats(in_game),
+    std::vector<Page> p = {game_page(in_game), video(in_game), controls(in_game), buttons(in_game), sound(in_game), cheats(in_game),
                            achievements_page(in_game)};
     if (!in_game) p.push_back(files());
     return p;

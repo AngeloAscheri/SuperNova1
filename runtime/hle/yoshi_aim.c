@@ -1,6 +1,7 @@
-// Yoshi's aim (Super Mario Galaxy 2; the menu's Controls page). Automatic: Yoshi's tongue goes for the nearest thing on
-// the screen it can grab, and the Star Pointer is hidden while he's ridden. Light, Strong: what the tongue can grab
-// counts as pointed at when the pointer is near it, not only when it's on it - the one nearest the pointer.
+// Yoshi's aim (Super Mario Galaxy 2). The Controls page's Light, Strong: what the tongue can grab counts as pointed at
+// when the pointer is near it, not only when it's on it - the one nearest the pointer. The Game page's "Yoshi's tongue
+// aims itself" (off unless chosen; it outranks those): the nearest thing on the screen it can grab, and the Star Pointer
+// hidden while he's ridden.
 //
 // Each frame, all the game's lickable things (fruit, enemies, the flowers he swings from, the ones he pulls) ask whether
 // the pointer is on them: YoshiFunction's tryYoshiEat, Lick, Capture, Pull and Projectile, which go on to tell Yoshi
@@ -33,22 +34,20 @@ static __thread uint64_t asking;  // the YoshiLockOnTarget whose question this i
 
 void rt_yoshi_aim_in(uint64_t target) { asking = target; }
 
-static bool automatic(void) { return g_settings.yoshi_aim == YOSHI_AIM_AUTO; }
+static bool automatic(void) { return g_settings.yoshi_auto && !strcmp(game_info()->id, "smg2"); }
 
 // What a thing may need and still count: more leeway than the game's own (Light, Strong), or its distance from Yoshi
 static float reach(void) {
+    if (automatic()) return TONGUE;
     switch (g_settings.yoshi_aim) {
     case YOSHI_AIM_LIGHT: return 56;   // an eighth of the picture's height
     case YOSHI_AIM_STRONG: return 150; // a third
-    case YOSHI_AIM_AUTO: return TONGUE;
     default: return 0;
     }
 }
 
-// runtime/hle/pointer.c: no pointer while Yoshi is ridden, in Automatic
-bool yoshi_aim_hides_pointer(void) {
-    return automatic() && !strcmp(game_info()->id, "smg2") && gx_mode() == MODE_YOSHI;
-}
+// runtime/hle/pointer.c: no pointer while Yoshi is ridden, when his tongue aims itself
+bool yoshi_aim_hides_pointer(void) { return automatic() && gx_mode() == MODE_YOSHI; }
 
 static uint32_t f2u(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
 static float u2f(uint32_t u) { float f; memcpy(&f, &u, 4); return f; }
@@ -68,7 +67,7 @@ static int n_seen;
 static uint64_t chosen_frame, chosen;  // the one pointed at now (the best of those that asked in the last frames)
 #define KEPT 4                         // frames a thing's last answer counts
 
-// Automatic: the one the tongue went for, while its button is held; once it's let go, passed over for a moment - the
+// Aiming itself: the one the tongue went for, while its button is held; once it's let go, passed over for a moment - the
 // flower he swung from is still the nearest when he lets go of it, the next one is what's wanted
 static uint64_t grabbed, passed_over, passed_until;
 #define PASS_FRAMES 45
@@ -142,7 +141,7 @@ static bool place(uint64_t t, float out[3]) {
     return true;
 }
 
-// tools/patches.py, Automatic: in place of a tryYoshi*'s question (MR::isStarPointerPointing1P(actor, ...)). The things on
+// tools/patches.py, aiming itself: in place of a tryYoshi*'s question (MR::isStarPointerPointing1P(actor, ...)). The things on
 // the screen or close to its sides, the nearest to Yoshi. 1: answered (x0), 0: the game asks itself
 uint32_t rt_yoshi_aim_ask(Cpu *c, uint64_t lockon) {
     if (!automatic()) return 0;

@@ -10,7 +10,7 @@ enum { VSYNC_MAILBOX = 0, VSYNC_FIFO, VSYNC_FIFO_RELAXED, VSYNC_IMMEDIATE };  //
 enum { FACE_LABELS = 0, FACE_NINTENDO = 1, FACE_COUNT };
 enum { SPEAKERS_AUTO = 0, SPEAKERS_STEREO = 1, SPEAKERS_51 = 2, SPEAKERS_71 = 3, SPEAKERS_COUNT };
 enum { TILT_NO_GYRO = 0, TILT_ALWAYS = 1, TILT_NEVER = 2 };
-enum { YOSHI_AIM_OFF = 0, YOSHI_AIM_LIGHT = 1, YOSHI_AIM_STRONG = 2, YOSHI_AIM_AUTO = 3 };
+enum { YOSHI_AIM_OFF = 0, YOSHI_AIM_LIGHT = 1, YOSHI_AIM_STRONG = 2 };
 enum { LANG_AUTO = 0, N_LANGUAGES = 15 };  // the computer's language, then the games' own
 extern const char *const g_language_codes[N_LANGUAGES];  // what the game is told: "auto", "ja", "en-US" ...
 extern const char *const g_language_names[N_LANGUAGES];  // for the menu
@@ -29,6 +29,7 @@ typedef struct {
     bool hdr;              // (runtime/vk/hdr.c) from the next start on
     float hdr_peak, hdr_white;  // nits: the display's brightest, what white is
     float hdr_boost;       // how far what's near white goes towards the peak, 0..1
+    float gamma;           // the picture's middle tones: 1 as the game makes them, more is brighter (runtime/vk/guest.c)
     // Sound
     float volume;          // 1 = 100%
     bool reverb;
@@ -44,7 +45,7 @@ typedef struct {
     bool stick_pointer;    // R held: the left stick moves the Star Pointer (runtime/hle/pointer.c)
     float stick_pointer_speed;  // percent: 100 takes it across the picture in 3/4 s
     int stick_tilt;        // TILT_*: the left stick steers what's steered by tilting (runtime/hle/motion.c)
-    int yoshi_aim;         // YOSHI_AIM_*: Yoshi's tongue aims near the pointer, or by itself (runtime/hle/yoshi_aim.c)
+    int yoshi_aim;         // YOSHI_AIM_*: what Yoshi's tongue can grab counts as pointed at near the pointer (runtime/hle/yoshi_aim.c)
     bool steam_controller_direct;  // (settings file only) SDL's own Steam Controller driver
     bool wiimote;          // a Wii Remote (+ Nunchuk) is used when one is found (runtime/hle/wiimote.c)
     float wiimote_mid[2];  // where it reads the screen's middle (Home sets it)
@@ -52,6 +53,8 @@ typedef struct {
     float wiimote_smooth;  // its pointer's smoothing, 0..0.9
     // Game
     int fast_forward;      // how many times as fast (runtime/hle/skip.c), 2 to 4
+    bool yoshi_auto;       // Galaxy 2: Yoshi's tongue goes for the nearest thing it can grab, no pointer while he's ridden
+                           // (runtime/hle/yoshi_aim.c; outranks yoshi_aim)
     bool cheat_health, cheat_lives, cheat_star_bits;  // none of them goes down (runtime/hle/cheats.c)
     int language;          // LANG_AUTO or an index into g_language_codes
     int last_game;         // the one played last, 0 or 1: the start screen points at it
