@@ -224,6 +224,14 @@ void galaxy_track(void) {
             int k = 0;
             for (uint32_t o = 0x40; o < 0x90; o += 4) k += snprintf(line + k, sizeof line - (size_t)k, " %x:%d", o, (int)w(t + o));
             LOG("[ach-runrec] %s %u%s\n", stage, f, line);
+            if (ach_game_now() && getenv("LARECOMP_ACH_OBJ")) {  // (test) LARECOMP_ACH_OBJ=<n>: Galaxy 2's scene object n's words
+                const uint64_t scene = at(at(at(L()->system) + 0x48) + 0x148), objs = at(scene + 0x20);
+                const uint64_t o = objs ? at(objs + (uint64_t)atoi(getenv("LARECOMP_ACH_OBJ")) * 8) : 0;
+                char ln[700];
+                int k2 = 0;
+                for (uint32_t x = 0; o && x < 0x60; x += 4) k2 += snprintf(ln + k2, sizeof ln - (size_t)k2, " %x:%x", x, w(o + x));
+                LOG("[ach-obj] %#llx vtable %#llx:%s\n", (unsigned long long)o, (unsigned long long)(o ? q(o) - MAIN_BASE : 0), ln);
+            }
             if (ach_game_now() && getenv("LARECOMP_ACH_SPC")) {  // (Galaxy 2: the director's +0x18: StarPointerOnOffController's words)
                 const uint64_t spc = at(at(at(L()->system) + 0x18) + 0x18);
                 char ln[700];
