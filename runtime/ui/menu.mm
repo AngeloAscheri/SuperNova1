@@ -347,8 +347,18 @@ bool settings_draw(Box b, bool in_game) {
     std::vector<Page> pages = settings_pages(in_game);
     panel(b);
     int n = (int)pages.size();
-    if (pressed(TAB_LEFT)) tab = (tab + n - 1) % n, focus(""), type_into(nullptr);
-    if (pressed(TAB_RIGHT)) tab = (tab + 1) % n, focus(""), type_into(nullptr);
+    if (tab >= n) tab = 0;
+    // (a panel over the page, the login's QR code: nothing under it takes a click or a key, and Back closes it. Taps on
+    // it went through to the rows: Achievements and its popups switched off, and a new code made, 2026-12-14)
+    const bool modal = pages[(size_t)tab].modal && pages[(size_t)tab].modal();
+    if (modal && pressed(BACK)) {
+        if (pages[(size_t)tab].dismiss) pages[(size_t)tab].dismiss();
+        return true;
+    }
+    hold_input(modal);
+    if (modal) for (Key k : {UP, DOWN, LEFT, RIGHT}) while (pressed(k)) {}  // (the focus stays where it was under it)
+    if (!modal && pressed(TAB_LEFT)) tab = (tab + n - 1) % n, focus(""), type_into(nullptr);
+    if (!modal && pressed(TAB_RIGHT)) tab = (tab + 1) % n, focus(""), type_into(nullptr);
     float w = (b.w - 88 - (float)(n - 1) * 18) / (float)n;
     for (int i = 0; i < n; i++) {
         Box t = {b.x + 44 + (float)i * (w + 18), b.y + 32, w, 62};
@@ -360,6 +370,7 @@ bool settings_draw(Box b, bool in_game) {
     }
     const Page &p = pages[(size_t)tab];
     rows("page/" + p.name, {b.x + 50, b.y + 118, b.w - 112, b.h - 138}, p.rows);
+    hold_input(false);
     if (p.over) p.over({b.x + 50, b.y + 118, b.w - 112, b.h - 138});
     if (focused(""))  // (a new page: its first row)
         for (auto &r : p.rows) if (!r.heading) { focus("page/" + p.name + "/" + r.id + r.name); break; }

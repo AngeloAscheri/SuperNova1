@@ -18,6 +18,7 @@ enum Key { NONE, UP, DOWN, LEFT, RIGHT, OK, BACK, TAB_LEFT, TAB_RIGHT, MENU };
 bool event(const SDL_Event *e);
 void press(Key k);       // (tests, and the keys above)
 bool pressed(Key k);     // this frame, and nothing has used it yet: used now
+void hold_input(bool on);  // on: items are drawn but take no keys or mouse (they're under a panel shown over them)
 bool mouse_shown(void);  // (it hides after ten seconds without moving)
 // Typing into a text (the RetroAchievements login): the keyboard's keys go to it until Enter or Esc (or it's stopped:
 // nullptr). Only from the interface's own thread; the window's text input starts on the main thread (menu.mm)
@@ -82,6 +83,8 @@ struct Page {
     std::string name;
     std::vector<ui::Row> rows;
     std::function<void(ui::Box)> over;  // drawn over the rows' box after them (the login's QR code)
+    std::function<bool()> modal;        // true: over is up, and the rows and tabs under it take no input; Back calls dismiss
+    std::function<void()> dismiss;
 };
 std::vector<Page> settings_pages(bool in_game);
 // The system's window to choose a folder in; done (any thread): what was chosen. And a web page or a folder, shown in its
