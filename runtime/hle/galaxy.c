@@ -239,6 +239,53 @@ void galaxy_track(void) {
         const uint64_t roots[] = {sys, ctl, scene, at(scene + 0x20), run_record(), gx_mario()};
         ach_probe(R.frames, roots, 6);
     }
+    {   // (test) LARECOMP_ACH_FINDMARIO=1: where MarioActor keeps Mario (the module that points back at it), where Mario
+        // keeps his position (as the actor's), and his status words, every 20 frames of a run
+        const uint64_t m = gx_mario();
+        static uint32_t w0 = 1, w1 = 1;  // (LARECOMP_ACH_MARIOWORDS=1: each change of his status words, with the jump presses)
+        const uint64_t mm = m ? at(m + 0x3c0) : 0;
+        if (mm && getenv("LARECOMP_ACH_MARIOWORDS") && (w(mm + 0x10) != w0 || w(mm + 0x14) != w1)) {
+            w0 = w(mm + 0x10), w1 = w(mm + 0x14);
+            LOG("[ach-mario] %u: words %08x %08x, jumps %u spins %u\n", R.frames, w0, w1, buttons(0, 1), buttons(2, 3));
+        }
+        if (m && getenv("LARECOMP_ACH_FINDMARIO") && R.frames % 20 == 0) {
+            for (uint32_t o = 0; o < 0x1000; o += 8) {
+                const uint64_t p = at(m + o);
+                if (!p || at(p + 8) != m) continue;
+                int pos = -1;
+                for (uint32_t k = 0; k < 0x2000 && pos < 0; k += 4)
+                    if (!memcmp((const void *)(uintptr_t)(p + k), (const void *)(uintptr_t)(m + 0x14), 12)) pos = (int)k;
+                LOG("[ach-mario] %u: actor +%#x -> module, its position at +%#x, words %08x %08x\n", R.frames, o, pos, w(p + 0x10), w(p + 0x14));
+            }
+        }
+    }
+    if (getenv("LARECOMP_ACH_CATS") && R.frames == 1200) {  // (test) the scene's movement lists: each category's actors' names
+        const Layout *l = L();
+        const uint64_t scene = at(at(at(l->system) + 0x48) + l->scene_off), moves = at(at(scene + 0x10) + 0x10), cats = at(moves);
+        char line[4000];
+        int k = 0;
+        for (int i = 0; i < 24 && cats; i++) k += snprintf(line + k, sizeof line - (size_t)k, " %08x", w(cats + (uint64_t)i * 4));
+        LOG("[ach-cats] moves %#llx cats %#llx:%s\n", (unsigned long long)moves, (unsigned long long)cats, line);
+        const int stride = atoi(getenv("LARECOMP_ACH_CATS"));  // (its guess of a category's size)
+        for (int c = 0; c < 64 && cats && stride; c++) {
+            const uint64_t arr = q(cats + (uint64_t)c * (uint64_t)stride);
+            const uint32_t n = w(cats + (uint64_t)c * (uint64_t)stride + 0x10);
+            k = 0;
+            for (uint32_t i = 0; i < n && i < (c >= 42 && c <= 44 ? 40u : 6u) && arr; i++) {
+                const uint64_t o = arr ? q(arr + i * 8) : 0, nm = o ? q(o + 8) : 0;
+                if (nm && nm >= GUEST_LO && nm < GUEST_HI) k += snprintf(line + k, sizeof line - (size_t)k, " [%s]", (const char *)(uintptr_t)nm);
+                else k += snprintf(line + k, sizeof line - (size_t)k, " [%#llx: %llx %llx %llx]", (unsigned long long)o, (unsigned long long)(o ? q(o) : 0),
+                                   (unsigned long long)(o ? q(o + 8) : 0), (unsigned long long)(o ? q(o + 16) : 0));
+            }
+            if (n) LOG("[ach-cats] %d: %u%s\n", c, n, line);
+            if (c == 44 && n) {
+                const uint64_t ra = q(cats + (uint64_t)c * (uint64_t)stride);
+                k = 0;
+                for (int i = 0; i < 10; i++) k += snprintf(line + k, sizeof line - (size_t)k, " %08x", w(ra + (uint64_t)i * 4));
+                LOG("[ach-cats] 44's array %#llx:%s\n", (unsigned long long)ra, line);
+            }
+        }
+    }
     {   // (test) LARECOMP_ACH_FLOATS=<offset>:<count>: Mario's floats there, every second of a run
         static int off = -2, cnt;
         if (off == -2) {
@@ -249,7 +296,9 @@ void galaxy_track(void) {
         if (off >= 0 && m && R.frames % 60 == 0) {
             char line[1200];
             int k = 0;
-            for (int i = 0; i < cnt && k < 1150; i++) k += snprintf(line + k, sizeof line - (size_t)k, " %x:%.1f", off + i * 4, *(const float *)(uintptr_t)(m + (uint64_t)(off + i * 4)));
+            for (int i = 0; i < cnt && k < 1150; i++)
+                k += getenv("LARECOMP_ACH_HEX") ? snprintf(line + k, sizeof line - (size_t)k, " %x:%08x", off + i * 4, *(const uint32_t *)(uintptr_t)(m + (uint64_t)(off + i * 4)))
+                                                : snprintf(line + k, sizeof line - (size_t)k, " %x:%.1f", off + i * 4, *(const float *)(uintptr_t)(m + (uint64_t)(off + i * 4)));
             LOG("[ach-floats] %u%s\n", R.frames, line);
         }
     }
