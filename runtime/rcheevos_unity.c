@@ -1,5 +1,8 @@
 // rcheevos (third_party/rcheevos, MIT) in one file: RetroAchievements' server API (runtime/retroach.c) and the runtime
 // that evaluates achievements' conditions (runtime/hle/ach_ra.c)
+#ifndef _WIN32
+#include <strings.h>  // (strncasecmp, which the server API uses: POSIX keeps it here, not in string.h)
+#endif
 #include "../third_party/rcheevos/src/util/rc_compat.c"
 #include "../third_party/rcheevos/src/util/rc_util.c"
 #include "../third_party/rcheevos/src/util/rc_version.c"
