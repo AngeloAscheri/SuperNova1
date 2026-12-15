@@ -293,8 +293,38 @@ static struct {
 } g_names[320];
 static int g_nnames;
 
+// Each promoted achievement's conditions (MemAddr), for the ones Nova runs as the set writes them (runtime/hle/ach_ra.c)
+static struct {
+    uint32_t id;
+    char *def;
+} g_defs[320];
+static int g_ndefs;
+static void defs_from(const rc_api_fetch_game_data_response_t *resp) {  // (g_lock held)
+    for (uint32_t i = 0; i < resp->num_achievements; i++) {
+        const rc_api_achievement_definition_t *a = &resp->achievements[i];
+        if (a->category != RC_ACHIEVEMENT_CATEGORY_PROMOTED || !a->definition || !a->definition[0]) continue;
+        int k = 0;
+        while (k < g_ndefs && g_defs[k].id != a->id) k++;
+        if (k == g_ndefs) {
+            if (g_ndefs == (int)(sizeof g_defs / sizeof *g_defs)) continue;
+            g_ndefs++;
+        } else
+            free(g_defs[k].def);
+        g_defs[k].id = a->id, g_defs[k].def = strdup(a->definition);
+    }
+}
+char *ra_definition(uint32_t id) {
+    char *out = NULL;
+    pthread_mutex_lock(&g_lock);
+    for (int k = 0; k < g_ndefs && !out; k++)
+        if (g_defs[k].id == id) out = strdup(g_defs[k].def);
+    pthread_mutex_unlock(&g_lock);
+    return out;
+}
+
 static void names_from(const rc_api_fetch_game_data_response_t *resp) {
     pthread_mutex_lock(&g_lock);
+    defs_from(resp);
     for (uint32_t i = 0; i < resp->num_achievements && g_nnames < (int)(sizeof g_names / sizeof *g_names); i++) {
         const rc_api_achievement_definition_t *a = &resp->achievements[i];
         if (a->category != RC_ACHIEVEMENT_CATEGORY_PROMOTED || !a->title || !a->title[0]) continue;

@@ -34,6 +34,7 @@ enum Kind {
     K_RUN,         // a star of galaxy s (n; 0: any) collected in a run that meets rule n2 (ach_on_clear)
     K_LIVE,        // in a run (in galaxy s; NULL: any) a count reaches n2 (n: L_*)
     K_BANK,        // Galaxy 2: Banktoad keeps n Star Bits
+    K_RA,          // the set's own conditions, as RetroAchievements writes them (runtime/hle/ach_ra.c)
 };
 enum { L_COINS, L_BITS, L_BONUS_PAIR };
 // What a star's run has to be (K_RUN)
@@ -179,6 +180,13 @@ static const Ach k_smg1[] = {
     C1("flipswitch_ground", "Walk It Off", "Take the star of Painting the Planet Yellow in Flipswitch Galaxy without jumping.", CHALLENGES, 5, 581170, K_RUN, "FlipPanelExGalaxy", 1, 26),
     C1("fiery_dino", "Not a Scratch", "Beat Fiery Dino Piranha in Melty Molten Galaxy without a hit.", CHALLENGES, 10, 580460, K_RUN, "HellProminenceGalaxy", 3, 27),
     C1("star_bit_1up", "Bits Add Up", "Collect 50 Star Bits in one galaxy run: a life from them.", CHALLENGES, 2, 569612, K_LIVE, NULL, L_BITS, 50),
+    // As the set writes them (ach_ra.c): known once logged in to RetroAchievements
+    C1("spin_lesson", "Spin Lesson", "Learn the spin from the Luma, as Mario.", STORY, 2, 557404, K_RA, NULL, 0, 0),
+    C1("comet_caller", "Comet Caller", "Feed the purple Luma to bring a comet or move one.", GALAXIES, 2, 571162, K_RA, NULL, 0, 0),
+    C1("mail_call", "Mail Call", "Get 1-Up Mushrooms from a letter.", GALAXIES, 2, 569611, K_RA, NULL, 0, 0),
+    C1("treasure_hold", "Treasure Hold", "Find the treasure room on Kamella's airship.", CHALLENGES, 5, 558812, K_RA, NULL, 0, 0),
+    C1("volcano_bits", "Volcano Floor", "Gather 30 Star Bits at the bottom of the volcano in Melty Molten Galaxy.", CHALLENGES, 5, 558816, K_RA, NULL, 0, 0),
+    C1("rupee_bits", "Rupee Bits", "From up high, collect the Star Bits laid out like a currency from another world.", CHALLENGES, 5, 579667, K_RA, NULL, 0, 0),
 };
 static const RunRule k_rules1[] = {
     {120, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // dino_speed
@@ -441,6 +449,7 @@ bool ach_list_met(int g, const Ach *a, int *have, int *need) {
         return t > 0 && t < (uint32_t)a->n2;
     }
     case K_RUN: return false;  // (ach_on_clear)
+    case K_RA: return false;   // (ach_ra.c)
     case K_BANK: *have = gx_bank(), *need = a->n; return *have >= *need;
     case K_LIVE: {
         const GxRun *r = gx_run();
@@ -478,4 +487,9 @@ void ach_on_clear(const GxClear *c) {
         if (rule_met(r, c)) ach_award(g, i, "a star's run");
         else LOG("[achievement] %s: not this time\n", a->info.id);
     }
+}
+bool ach_list_is_ra(int g, int i) {
+    int n;
+    const Ach *l = ach_list(g, &n);
+    return i >= 0 && i < n && l[i].kind == K_RA;
 }
