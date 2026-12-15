@@ -72,7 +72,7 @@ static bool writable(const char *dir) {
 
 static void fail(const char *msg) {
     fprintf(stderr, "%s\n", msg);
-    if (!prime_headless) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "NovaRecomp", msg, NULL);
+    if (!prime_headless) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Nova", msg, NULL);
     exit(1);
 }
 
@@ -108,20 +108,20 @@ void rt_paths_init(void) {
     char msg[1400];
     if (!is_dir(root) || !writable(root) || chdir(root) != 0) {
 #ifdef _WIN32
-        snprintf(msg, sizeof msg, "NovaRecomp can't write to its folder:\n%s\n\nIt keeps game files, and saves "
-                 "next to the program. Move the \"NovaRecomp\" folder somewhere you can write to (e.g. Documents or "
+        snprintf(msg, sizeof msg, "Nova can't write to its folder:\n%s\n\nIt keeps game files, and saves "
+                 "next to the program. Move the \"Nova\" folder somewhere you can write to (e.g. Documents or "
                  "Desktop, not Program Files) and start it again.", root);
 #else
-        snprintf(msg, sizeof msg, "NovaRecomp can't write to its data folder:\n%s", root);
+        snprintf(msg, sizeof msg, "Nova can't write to its data folder:\n%s", root);
 #endif
         fail(msg);
     }
     if (!getcwd(g_root, sizeof g_root)) snprintf(g_root, sizeof g_root, "%s", root);
     fprintf(stderr, "[paths] data: %s (%s)\n", g_root, why);
-    // The player's own files in user/ (2026-11-29): saves (user/save), settings (user/novarecomp.ini) and the session
-    // logs (user/logs: runtime/log.c). An earlier version's save/ and novarecomp.ini next to the program move in.
+    // The player's own files in user/: saves (user/save), settings (user/nova.ini) and the session logs (user/logs:
+    // runtime/log.c). The settings of a copy from when the project was called NovaRecomp (before 2026-12-15) move over.
     mkdir("user", 0755);
-    static const char *const moved[][2] = {{"save", "user" SEP "save"}, {"novarecomp.ini", "user" SEP "novarecomp.ini"}};
+    static const char *const moved[][2] = {{"save", "user" SEP "save"}, {"user" SEP "novarecomp.ini", "user" SEP "nova.ini"}};
     for (size_t i = 0; i < sizeof moved / sizeof *moved; i++)
         if (exists(moved[i][0]) && !exists(moved[i][1]))
             fprintf(stderr, "[paths] %s moved into user%s\n", moved[i][0], rename(moved[i][0], moved[i][1]) ? ": FAILED" : "");
@@ -151,7 +151,7 @@ bool rt_resource(const char *name, const char *dev_rel, char *out, size_t n) {
     }
     if (dev_rel) {
         snprintf(c[2], sizeof c[2], "%s" SEP "%s", g_start, dev_rel);
-        snprintf(c[3], sizeof c[3], "%s" SEP ".." SEP "%s", g_exe_dir, dev_rel);  // build/novarecomp -> repo root
+        snprintf(c[3], sizeof c[3], "%s" SEP ".." SEP "%s", g_exe_dir, dev_rel);  // build/nova -> repo root
     }
     for (int i = 0; i < 4; i++)
         if (c[i][0] && exists(c[i])) return (size_t)snprintf(out, n, "%s", c[i]) < n;  // (as is: a venv python must stay a link)
@@ -243,7 +243,7 @@ static bool copies_file(char *out, size_t n) {  // false: none here (not Windows
     const char *la = getenv("LOCALAPPDATA"), *env = getenv("LARECOMP_DATA_ROOT");
     char exe[1100];
     if (!la || !*la || (env && *env) || !resolve(g_exe_dir, exe, sizeof exe) || !path_eq(exe, g_root)) return false;
-    snprintf(out, n, "%s\\NovaRecomp\\copies.txt", la);
+    snprintf(out, n, "%s\\Nova\\copies.txt", la);
     return true;
 #else
     (void)out, (void)n;
@@ -380,8 +380,8 @@ void rt_copy_saves(const char *from, bool settings) {
         mkdir("cache", 0755);
         fprintf(stderr, "[paths] %s from %s: %s\n", caches[i], from, copy_plain(p, caches[i]) ? "copied" : "not all copied");
     }
-    // (the settings: the earlier copy's user/novarecomp.ini, or its novarecomp.ini from before 2026-11-29)
-    const char *ini = "user" SEP "novarecomp.ini", *from_ini[] = {"user" SEP "novarecomp.ini", "novarecomp.ini"};
+    // (the settings: the earlier copy's user/nova.ini, or its user/novarecomp.ini from before the name was Nova)
+    const char *ini = "user" SEP "nova.ini", *from_ini[] = {"user" SEP "nova.ini", "user" SEP "novarecomp.ini"};
     if (!settings || getenv("LARECOMP_SETTINGS") || exists(ini)) return;
     for (int i = 0; i < 2; i++) {
         snprintf(p, sizeof p, "%s" SEP "%s", from, from_ini[i]);

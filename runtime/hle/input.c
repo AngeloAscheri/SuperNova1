@@ -365,7 +365,7 @@ void input_handle_event(const SDL_Event *e) {
 // LARECOMP_INPUT="frame:BUTTON:frames,...": what the game gets. BUTTON: A, B, X, Y, L, R, ZL, ZR, PLUS, MINUS, LEFT, UP, RIGHT,
 //   DOWN, STICK_UP / DOWN / LEFT / RIGHT, RSTICK_..., STICK_<degrees> (0 = right, 90 = up), at full tilt.
 // LARECOMP_HOST_INPUT: through the bindings, like a player's:
-//   "frame:key:<SDL key name>:frames", "frame:pad:<button>:frames" hold a key / button (names as in novarecomp.ini:
+//   "frame:key:<SDL key name>:frames", "frame:pad:<button>:frames" hold a key / button (names as in nova.ini:
 //   "Z", "south", "ltrigger"); "frame:lstick:<x>/<y>:frames", "rstick" hold a stick (SDL's units, y up);
 //   "frame:sdlpad:<button>:frames", "frame:sdlkey:<key>:frames", "frame:mbutton:<left|right|middle>:frames" as real events,
 //   which the menu sees first; "frame:type:<text>" types it ("{Escape}": that key); "frame:point:<x>/<y>",

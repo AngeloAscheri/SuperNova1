@@ -94,16 +94,16 @@ bool app_cli_mark_done(const char *path, bool ready, const char *version) {
     }
     FILE *f = fopen(path, "wb");
     if (!f) return false;
-    bool ok = fprintf(f, "NovaRecomp %s: the game is set up.\n", version ? version : "") > 0;
+    bool ok = fprintf(f, "Nova %s: the game is set up.\n", version ? version : "") > 0;
     return fclose(f) == 0 && ok;
 }
 
 void app_cli_help(void) {
-    puts("NovaRecomp\n"
+    puts("Nova\n"
          "  --prepare --game=<folder>\n"
          "      Set up Super Mario Galaxy or Super Mario Galaxy 2 (v1.2.0) from its extracted exefs and romfs\n"
          "      folders, without a window; exit 0 when ready. Prints progress <0..1> <message>. Details:\n"
-         "      novarecomp-setup.log in the data folder.\n"
+         "      nova-setup.log in the data folder.\n"
          "  --play               Start the prepared game directly: the one played last.\n"
          "  --play=<game>        ... smg1 (Super Mario Galaxy) or smg2 (Super Mario Galaxy 2).\n"
          "  --data-root=<path>    Use this data folder for setup, settings and saves.\n"

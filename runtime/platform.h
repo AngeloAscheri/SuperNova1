@@ -51,12 +51,12 @@ void plat_init(void);                                // first thing in main()
 bool plat_exe_path(char *buf, size_t size);
 #if defined(__linux__)
 // The data folder runtime/paths.c uses by default on Linux: the AppImage's (or program's) folder, else
-// ~/.local/share/novarecomp (runtime/platform/linux.c). Returns why, for the log.
+// ~/.local/share/nova (runtime/platform/linux.c). Returns why, for the log.
 const char *linux_data_root(char *buf, size_t size);
 #endif
 void plat_exec(char *const argv[]);  // replace the process (NULL = same command line); returns only on failure
 void plat_terminate(void);  // end the process now, skipping DLL teardown (exit status 0)
-// The log file this run writes (novarecomp.log; the run before's is novarecomp.previous.log beside it), or "" when
+// The log file this run writes (nova.log; the run before's is nova.previous.log beside it), or "" when
 // what it prints goes elsewhere (a terminal, a pipe, a file of a script's)
 const char *plat_log_path(void);
 

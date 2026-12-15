@@ -1,10 +1,10 @@
-# NovaRecomp
+# Nova
 
-[![release](https://img.shields.io/github/v/release/gminustwo/novarecomp?filter=v%2A&sort=semver&display_name=tag&label=release&color=orange)](https://github.com/gminustwo/novarecomp/releases/latest)
-[![downloads](https://img.shields.io/github/downloads/gminustwo/novarecomp/total?label=downloads&color=brightgreen)](https://github.com/gminustwo/novarecomp/releases)
+[![release](https://img.shields.io/github/v/release/gminustwo/nova?filter=v%2A&sort=semver&display_name=tag&label=release&color=orange)](https://github.com/gminustwo/nova/releases/latest)
+[![downloads](https://img.shields.io/github/downloads/gminustwo/nova/total?label=downloads&color=brightgreen)](https://github.com/gminustwo/nova/releases)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/rengar)
 
-**NovaRecomp** runs *Super Mario Galaxy* and *Super Mario Galaxy 2* (Nintendo Switch, 2025) natively on Windows and
+**Nova** runs *Super Mario Galaxy* and *Super Mario Galaxy 2* (Nintendo Switch, 2025) natively on Windows and
 Linux, the Steam Deck included. The games' code is statically recompiled on your computer from your own copy; their
 graphics run on your graphics card's Vulkan driver.
 
@@ -13,8 +13,8 @@ graphics run on your graphics card's Vulkan driver.
 > console, with its files extracted. Nothing from the games is in this repository or in the release downloads.
 
 > [!IMPORTANT]
-> **Bug reports:** use the **Bug report** form on [Issues](https://github.com/gminustwo/novarecomp/issues/new/choose) and
-> attach the log of the play session where the problem happened. Each start of NovaRecomp writes a new log in
+> **Bug reports:** use the **Bug report** form on [Issues](https://github.com/gminustwo/nova/issues/new/choose) and
+> attach the log of the play session where the problem happened. Each start of Nova writes a new log in
 > `user/logs/`, named by the date and time it started. [Reporting a problem](#reporting-a-problem) says more.
 
 ## Features
@@ -64,15 +64,15 @@ graphics run on your graphics card's Vulkan driver.
 
 ## Getting started
 
-1. Download `NovaRecomp-<version>-windows.zip` from [Releases](https://github.com/gminustwo/novarecomp/releases/latest)
-   and unzip it into a folder of its own. On Linux and the Steam Deck: `NovaRecomp-<version>-linux-x86_64.AppImage`, made
+1. Download `Nova-<version>-windows.zip` from [Releases](https://github.com/gminustwo/nova/releases/latest)
+   and unzip it into a folder of its own. On Linux and the Steam Deck: `Nova-<version>-linux-x86_64.AppImage`, made
    executable.
 2. Start it, pick a game and choose **Set up**. Choose the folder that has the game's `exefs` and `romfs` folders in it
    (or one with both games' folders).
-3. NovaRecomp copies the files and prepares the game's code for your computer. This is done once and takes a few minutes.
+3. Nova copies the files and prepares the game's code for your computer. This is done once and takes a few minutes.
 4. **Play.**
 
-To start a game without the start screen (Steam, Playnite): `novarecomp.exe --play=smg1` starts Super Mario Galaxy,
+To start a game without the start screen (Steam, Playnite): `nova.exe --play=smg1` starts Super Mario Galaxy,
 `--play=smg2` Super Mario Galaxy 2, and `--play` the one you played last.
 
 When a newer version is out, the start screen offers it and installs it in place. Your games, saves and settings stay.
@@ -96,7 +96,7 @@ when the controller has no gyro. The Controls page can have it so always, or nev
 On the start screen, **Settings > Files**:
 
 - **Saves**: those that Ryujinx, yuzu and its successors have for the games are listed; OK twice on one brings it over. Or
-  choose the folder of a backup. The save you had is kept, and can be put back from the same list. NovaRecomp's own saves
+  choose the folder of a backup. The save you had is kept, and can be put back from the same list. Nova's own saves
   are in `user/save/smg1` and `user/save/smg2`.
 - **Mods**: put a mod into `mods/smg1` (Super Mario Galaxy) or `mods/smg2` (Super Mario Galaxy 2) as you downloaded it - a
   `.zip` is unpacked into a folder of its own the next time the list is read (unpack `.7z` and `.rar` files yourself). A
@@ -108,7 +108,7 @@ On the start screen, **Settings > Files**:
   `tex1_*.png` or `.dds` files anywhere in the mod's folder (`Load/Textures/RMG` and the like). The Switch releases kept
   the Wii's textures, so each one the game draws is matched by Dolphin's own name for it. Not matched: textures the
   Switch releases already replaced with their own sharper ones (many menu and HUD pictures, and the button icons, which
-  NovaRecomp draws for your controller anyway), Wii-compressed (CMPR) and palette textures. A pack's picture is loaded
+  Nova draws for your controller anyway), Wii-compressed (CMPR) and palette textures. A pack's picture is loaded
   the first time it's needed; **Load texture packs at start** (on the same page) loads them all as the game starts
   instead. Mods made of the Wii games' own files (`.arc` levels and characters for Riivolution or Dolphin) don't work:
   the Switch releases' files are of another kind.
@@ -120,7 +120,7 @@ On the start screen, **Settings > Files**:
 
 The mouse is the Star Pointer: its left button grabs and confirms, its right one shoots Star Bits. **WASD** moves, **Space**
 jumps, **Left Shift** spins, **Left Ctrl** crouches, the arrow keys turn the camera, **Q** puts it behind Mario, **Esc**
-pauses, **F1** is NovaRecomp's own menu. The menu's Buttons page changes them.
+pauses, **F1** is Nova's own menu. The menu's Buttons page changes them.
 
 ## Building from source
 
@@ -128,34 +128,34 @@ pauses, **F1** is NovaRecomp's own menu. The menu's Buttons page changes them.
 
 ## Reporting a problem
 
-Open an issue on the [Issues](https://github.com/gminustwo/novarecomp/issues/new/choose) page and pick **Bug report**: the
+Open an issue on the [Issues](https://github.com/gminustwo/nova/issues/new/choose) page and pick **Bug report**: the
 form asks for what helps. Please check the open issues first, and report one problem per issue. What to have at hand:
 
 - **The version**: in the lower right corner of the start screen, e.g. "v0.0.1", and on the log's first line.
 - **What happened and where**: which game, the galaxy and star, the moment, whether it happens every time, and how to get
   there.
 - **The log (required)**: a bug report needs the log of the play session where the problem happened. Each start of
-  NovaRecomp writes a new log, named by the date and time it started (`novarecomp_2026-12-14_18-36-22.log`), and keeps the
-  newest 10. If you started NovaRecomp again after the problem, the newest log is from that later start: pick the one from
+  Nova writes a new log, named by the date and time it started (`nova_2026-12-14_18-36-22.log`), and keeps the
+  newest 10. If you started Nova again after the problem, the newest log is from that later start: pick the one from
   the session where it happened, by its date and time. The logs are in:
-  - **Windows**: `user\logs` next to `novarecomp.exe`
-  - **Linux and Steam Deck**: `user/logs` next to the AppImage (or `~/.local/share/novarecomp/user/logs` when the
+  - **Windows**: `user\logs` next to `nova.exe`
+  - **Linux and Steam Deck**: `user/logs` next to the AppImage (or `~/.local/share/nova/user/logs` when the
     AppImage's folder can't be written)
   - **Built from source**: `user/logs` next to the program (`build/user/logs`)
 
   It notes your build, your PC and graphics card, your settings, the frame rate, and how the session ended. Nothing leaves
   your PC unless you attach it; your home folder is written as `~` (`%USERPROFILE%` on Windows).
-- **Your setup**: the controller, whether you start NovaRecomp through Steam, your display, aspect ratio and frame rate,
+- **Your setup**: the controller, whether you start Nova through Steam, your display, aspect ratio and frame rate,
   texture packs or mods, your processor and graphics card.
 - **A screenshot or a short video** for anything you can see.
 
 Ideas and feature requests go on
-[Discussions > Feature Requests](https://github.com/gminustwo/novarecomp/discussions/categories/feature-requests) instead,
+[Discussions > Feature Requests](https://github.com/gminustwo/nova/discussions/categories/feature-requests) instead,
 where others can upvote them.
 
 ## Credits
 
-- NovaRecomp is built on TTYDRecomp and [PrimeRecomp](https://github.com/gminustwo/primerecomp) (MIT), themselves from
+- Nova is built on TTYDRecomp and [PrimeRecomp](https://github.com/gminustwo/primerecomp) (MIT), themselves from
   [LAS Recomp](https://github.com/peiikai/LASRecomp) (MIT).
 - The decompilations of the Wii games, [Petari](https://github.com/SMGCommunity/Petari) and
   [Garigari](https://github.com/SMGCommunity/Garigari) (CC0), showed how Galaxy works inside.
@@ -164,13 +164,13 @@ where others can upvote them.
 
 ## Legal
 
-NovaRecomp is a fan project. It is not affiliated with, endorsed by or sponsored by Nintendo. *Super Mario Galaxy* and
+Nova is a fan project. It is not affiliated with, endorsed by or sponsored by Nintendo. *Super Mario Galaxy* and
 *Mario* are trademarks of Nintendo. No game files, game code, assets or fonts are included - not in this repository and not
 in release builds. You must provide your own legally obtained copy of the games.
 
 ## License
 
-NovaRecomp's code is open source under the [MIT License](LICENSE). The license covers NovaRecomp's code only - it grants
+Nova's code is open source under the [MIT License](LICENSE). The license covers Nova's code only - it grants
 nothing for Nintendo's games, which you must supply yourself.
 
 Third-party components keep their own licenses: Dear ImGui (MIT), rcheevos (MIT), the QR Code generator (MIT), miniz (MIT),

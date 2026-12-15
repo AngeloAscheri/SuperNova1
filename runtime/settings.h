@@ -1,4 +1,4 @@
-// The player's settings (user/novarecomp.ini), edited from the menu (runtime/ui/menu.mm)
+// The player's settings (user/nova.ini), edited from the menu (runtime/ui/menu.mm)
 #pragma once
 #include <stdbool.h>
 

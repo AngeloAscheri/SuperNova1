@@ -5,7 +5,7 @@
 // protocol (wiibrew.org/wiki/Wiimote) on a thread of its own.
 //
 // Into the game: its buttons and the Nunchuk (runtime/hle/input.c), its pointer as the Star Pointer (pointer.c), its
-// accelerometer for tilting and shaking (motion.c). Settings: novarecomp.ini's wiimote lines (on / off, the pointer's
+// accelerometer for tilting and shaking (motion.c). Settings: nova.ini's wiimote lines (on / off, the pointer's
 // middle, area and smoothing). Logs "[wiimote]"; LARECOMP_LOG_WIIMOTE=1 logs the remote's state twice a second.
 #include <SDL3/SDL.h>
 #include <math.h>

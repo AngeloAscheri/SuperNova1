@@ -1,6 +1,6 @@
 // The session log (2026-11-29, from bros35's runtime/log.c, itself after msr2ds's native/runtime/log.c): one file for
-// each play session, user/logs/novarecomp_<date>_<time>.log, the newest 10 kept, so a later start never overwrites the
-// one a player reports from (until then each start moved novarecomp.log to novarecomp.previous.log, and a third start
+// each play session, user/logs/nova_<date>_<time>.log, the newest 10 kept, so a later start never overwrites the
+// one a player reports from (until then each start moved nova.log to nova.previous.log, and a third start
 // lost it). Everything the program writes to stderr (and to stdout, when nothing else takes it) goes through a pipe to
 // a writer thread, which
 //   - starts each line with the clock time and the seconds since the start: "[19:30:05.123 +12.345] [vk] ...",
@@ -61,7 +61,7 @@
 #define LOG_KEEP 10               // sessions kept, this one included
 #define LOG_CAP (10u << 20)       // a session's lines; then only errors, crash reports and the end
 #define LOG_HARD_CAP (12u << 20)  // not even those past this
-#define LOG_NAME "novarecomp_"
+#define LOG_NAME "nova_"
 
 static char g_path[1024];
 static char g_dir[1024];  // the session logs' folder (log_start's dir), also when this session's file couldn't be made
@@ -452,7 +452,7 @@ static void stamp_name(char *out, size_t n, time_t when, const char *dir, const 
     snprintf(out, n, "%s%s" LOG_NAME "%04d-%02d-%02d_%02d-%02d-%02d%s.log", dir, sep, tm.tm_year + 1900, tm.tm_mon + 1,
              tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, suffix);
 }
-// an earlier version's log (novarecomp.log, novarecomp.previous.log next to it) joins the others, named by when it was written
+// an earlier version's log (nova.log, nova.previous.log next to it) joins the others, named by when it was written
 static void adopt_old(const char *old, const char *dir) {
     struct stat st;
     char to[1100];
@@ -569,9 +569,9 @@ int log_start(const char *dir) {
                 else snprintf(parent, sizeof parent, ".");
             }
             char old[1100];
-            snprintf(old, sizeof old, "%s/novarecomp.previous.log", parent);
+            snprintf(old, sizeof old, "%s/nova.previous.log", parent);
             adopt_old(old, dir);
-            snprintf(old, sizeof old, "%s/novarecomp.log", parent);
+            snprintf(old, sizeof old, "%s/nova.log", parent);
             adopt_old(old, dir);
         }
         prune(dir, LOG_KEEP - 1);
@@ -911,7 +911,7 @@ void log_start_lines(const char *how) {
         snprintf(package, sizeof package, "the AppImage %s", b ? b + 1 : appimage);
     } else snprintf(package, sizeof package, "%s", source ? "built from source" : "a Linux build");
 #endif
-    fprintf(stderr, "[start] NovaRecomp %s, build %s (%s), %s\n", rt_version(), NOVA_COMMIT, NOVA_BUILD_DATE, package);
+    fprintf(stderr, "[start] Nova %s, build %s (%s), %s\n", rt_version(), NOVA_COMMIT, NOVA_BUILD_DATE, package);
     static const char *const steam_vars[] = {"SteamGameId", "SteamOverlayGameId", "SteamClientLaunch", "SteamAppId", "SteamEnv"};
     bool steam = false;
     for (size_t i = 0; i < sizeof steam_vars / sizeof *steam_vars; i++) steam |= getenv(steam_vars[i]) != NULL;
@@ -1051,7 +1051,7 @@ void log_frame_presented(void) {
     memory_mb(&total, &free_mb, &used);
     const char *gpu = log_gpu_memory(), *ours = g_gpu_mem_fn ? g_gpu_mem_fn() : "";
     fprintf(stderr, "[perf] %.1f fps over %.0f s: frames %.1f ms on average, worst %.0f ms, %u over 25 ms, %u over "
-            "100 ms; memory: NovaRecomp %lld MB, %lld MB of %lld MB free%s%s%s%s\n", frames / (now - since), now - since,
+            "100 ms; memory: Nova %lld MB, %lld MB of %lld MB free%s%s%s%s\n", frames / (now - since), now - since,
             frames ? sum / frames * 1000.0 : 0.0, worst * 1000.0, over25, over100, used, free_mb, total,
             gpu[0] ? "; GPU memory: " : "", gpu, ours[0] ? "; Vulkan: " : "", ours);
     if (loads[0]) fprintf(stderr, "[perf] CPU time of the game's threads: %s\n", loads);

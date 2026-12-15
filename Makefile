@@ -1,4 +1,4 @@
-# NovaRecomp build
+# Nova build
 # macOS: clang, SDL3 / FFmpeg / the Vulkan loader + MoltenVK + shaderc from `make deps` (or Homebrew), Vulkan renderer.
 # Windows: MSYS2 UCRT64 shell (see docs/BUILD-windows.md), clang + Vulkan renderer (OpenGL where there's no Vulkan).
 # Linux: clang + Vulkan renderer, x86-64 or aarch64 (see docs/linux.md).
@@ -83,7 +83,7 @@ IMGUI_OBJ := $(B)/imgui/imgui.o $(B)/imgui/imgui_draw.o $(B)/imgui/imgui_tables.
 ifeq ($(PLATFORM),macos)
 SDL      := $(or $(DEPS),/opt/homebrew/opt/sdl3)
 FFMPEG   := $(or $(DEPS),/opt/homebrew/opt/ffmpeg)
-EXE      := $(B)/novarecomp
+EXE      := $(B)/nova
 DEPINC   := -I$(SDL)/include -I$(FFMPEG)/include
 LDFLAGS  := $(addprefix -L,$(sort $(SDL)/lib $(FFMPEG)/lib)) $(addprefix -Wl$(comma)-rpath$(comma),$(sort $(SDL)/lib $(FFMPEG)/lib)) \
             -lSDL3 -lavformat -lavcodec -lavutil
@@ -127,7 +127,7 @@ GAMELIB  := $(foreach g,$(GAMES),$(if $(wildcard $(GEN)/$g/*.c),$(B)/$g/novagame
 GAMELIB_LDFLAGS := -shared -fuse-ld=lld $(EXE)
 GAMELIB_SHARED := -shared
 else ifeq ($(PLATFORM),linux)
-EXE      := $(B)/novarecomp
+EXE      := $(B)/nova
 DEPINC   := $(if $(DEPS),-I$(DEPS)/include)
 ifeq ($(ARCH),x86_64)
 GENARCH  ?= -march=x86-64-v3  # as on Windows: AVX2 + FMA for the lifted FP/SIMD code (checked at startup)
@@ -146,7 +146,7 @@ GAMELIB  := $(foreach g,$(GAMES),$(if $(wildcard $(GEN)/$g/*.c),$(B)/$g/novagame
 GAMELIB_LDFLAGS := -shared -fuse-ld=lld  # (the runtime functions it calls: the app's own, -rdynamic)
 GAMELIB_SHARED := -shared
 else
-EXE      := $(B)/novarecomp.exe
+EXE      := $(B)/nova.exe
 DEPINC   := $(if $(DEPS),-I$(DEPS)/include)
 OSFLAGS  := -D_FILE_OFFSET_BITS=64 -D_POSIX_THREAD_SAFE_FUNCTIONS -D_CRT_RAND_S -DWIN32_LEAN_AND_MEAN -DNOMINMAX
 GENARCH  ?= -march=x86-64-v3  # AVX2 + FMA for the lifted FP/SIMD code (simd.h); x86-64-v2 at setup without them
@@ -163,8 +163,8 @@ IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
 UIFLAGS  := -x c++ $(OSFLAGS)  # the .mm UI sources are plain C++
 GAMELIB  := $(foreach g,$(GAMES),$(if $(wildcard $(GEN)/$g/*.c),$(B)/$g/novagame.dll))
 # the runtime functions it calls: exported by the .exe, linked through its import library
-LDFLAGS  += -Wl,--export-all-symbols -Wl,--out-implib,$(B)/novarecomp.dll.a
-GAMELIB_LDFLAGS := -shared -fuse-ld=lld $(B)/novarecomp.dll.a
+LDFLAGS  += -Wl,--export-all-symbols -Wl,--out-implib,$(B)/nova.dll.a
+GAMELIB_LDFLAGS := -shared -fuse-ld=lld $(B)/nova.dll.a
 GAMELIB_SHARED := -shared  # (+ the import library: runtime/gamebuild.c)
 endif
 
@@ -180,7 +180,9 @@ ifneq ($(WINDOWFLAG),)
 # (another guest window: libraries for different windows get different ids)
 GENFLAGS += $(WINDOWFLAG)
 endif
-GAMELIB_ID := $(shell (cat $(GAMELIB_SRCS); echo '$(GENFLAGS)') | (shasum -a 256 2>/dev/null || sha256sum) | cut -c1-16)
+# ("nova": the program's name, which Windows' game code library loads it by: renamed from novarecomp on 2026-12-15, so a
+# copy's game code built for the old name is built again)
+GAMELIB_ID := $(shell (cat $(GAMELIB_SRCS); echo '$(GENFLAGS) nova') | (shasum -a 256 2>/dev/null || sha256sum) | cut -c1-16)
 
 RT_OBJ   := $(patsubst runtime/%.c,$(B)/rt/%.o,$(RT_SRC))
 RTFLAGS  := -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Iruntime/vk $(DEPINC) $(OSFLAGS) $(WINDOWFLAG)
@@ -276,7 +278,7 @@ $(B)/rt/platform/windows_rc.o: runtime/platform/windows.rc docs/icon/icon.ico ru
 
 VERSION  := $(shell sed -n 's/^\#define LARECOMP_VERSION "\(.*\)"/\1/p' runtime/ui/launcher.mm)
 
-# macOS: build/NovaRecomp.app, runs on macOS $(APP_MIN)+: the game rebuilt for that in build/mac15 against build/deps
+# macOS: build/Nova.app, runs on macOS $(APP_MIN)+: the game rebuilt for that in build/mac15 against build/deps
 # (`make deps`: SDL3, LGPL FFmpeg, the Vulkan loader, MoltenVK, shaderc, Python, from pinned sources), the generator
 # helper when built (`make gen-helper` after `make deps`), packaged by tools/bundle_macos.sh. No game files or fonts.
 APP_MIN  := 15.0
@@ -285,29 +287,29 @@ deps:
 	MACOS_MIN=$(APP_MIN) tools/build_deps_macos.sh
 app:
 	@[ -f build/deps/lib/libSDL3.0.dylib ] || { echo "make deps first"; exit 1; }
-	$(MAKE) B=$(APP_B) MACOS_MIN=$(APP_MIN) DEPS=$(CURDIR)/build/deps $(APP_B)/novarecomp
-	MACOS_MIN=$(APP_MIN) tools/bundle_macos.sh $(APP_B)/novarecomp
+	$(MAKE) B=$(APP_B) MACOS_MIN=$(APP_MIN) DEPS=$(CURDIR)/build/deps $(APP_B)/nova
+	MACOS_MIN=$(APP_MIN) tools/bundle_macos.sh $(APP_B)/nova
 
-# macOS release disk image (the .app + an Applications shortcut to drag it onto): build/dist/NovaRecomp-<v>-macOS.dmg
+# macOS release disk image (the .app + an Applications shortcut to drag it onto): build/dist/Nova-<v>-macOS.dmg
 dmg: app
 	tools/make_dmg.sh
 
-# Windows: build/dist/NovaRecomp-<version>-windows.zip, top folder "NovaRecomp/": the exe, what the start screen
+# Windows: build/dist/Nova-<version>-windows.zip, top folder "Nova/": the exe, what the start screen
 # builds the game code with on the player's machine (make gen-helper,
 # tools/fetch_zig.sh slimmed by tools/zig_slim.sh: its runtime built ahead of time, gamelib-src/, the exe's import library)
 # and the DLLs they load (runs without MSYS2). No game code. The exe is a release build in $(WIN_B):
 # linked against the LGPL FFmpeg from `make deps-windows` (MSYS2's is a GPLv3 build) and without a console window
-# (RELEASE=1: the log goes to novarecomp.log next to the exe, fatal errors show a message box). Its DLLs are looked up
+# (RELEASE=1: the log goes to nova.log next to the exe, fatal errors show a message box). Its DLLs are looked up
 # with build/deps-win/bin first (the FFmpeg DLL names are the same as MSYS2's GPL ones). vulkan-1.dll is left
 # out: every Vulkan driver installs the loader in System32. Saves and game files go next to the exe at run time.
 # The zip's exe is stripped (strip -s: no DWARF or COFF symbol table - 12 MB down to 3 MB, and no data appended after
 # its sections, which virus scanners' heuristics flag as an "overlay"); code, data, exports and relocations stay
-# byte for byte, so the game code's import library and a crash log's novarecomp+<offset> still match. The unstripped
-# exe is kept as build/symbols/novarecomp-<version>-windows.exe to read those offsets with:
-# addr2line -fpe build/symbols/novarecomp-<version>-windows.exe 0x<0x140000000 + offset>
+# byte for byte, so the game code's import library and a crash log's nova+<offset> still match. The unstripped
+# exe is kept as build/symbols/nova-<version>-windows.exe to read those offsets with:
+# addr2line -fpe build/symbols/nova-<version>-windows.exe 0x<0x140000000 + offset>
 # Needs: Windows 10+ x64, a Vulkan 1.1 driver or newer (runtime/vk/device.c), an SSE4.2 CPU (checked at startup; GENARCH x86-64-v3, built as
 # x86-64-v2 on the player's PC without AVX2: runtime/gamebuild.c gamebuild_x86_level).
-DIST     := build/dist/NovaRecomp
+DIST     := build/dist/Nova
 WIN_B    := build/win-release
 deps-windows:
 	tools/build_deps_windows.sh
@@ -315,12 +317,12 @@ dist:
 	@[ -f build/deps-win/lib/libavcodec.dll.a ] || { echo "make deps-windows first (LGPL FFmpeg)"; exit 1; }
 	@[ -d build/helper/novagen ] || { echo "make gen-helper first (the game code generator)"; exit 1; }
 	@[ -x build/zig/zig.exe ] || { echo "tools/fetch_zig.sh first (the compiler)"; exit 1; }
-	$(MAKE) B=$(WIN_B) DEPS=$(CURDIR)/build/deps-win RELEASE=1 $(WIN_B)/novarecomp.exe
-	! nm $(WIN_B)/novarecomp.exe | grep ' f_70' >/dev/null  # (no game code inside)
+	$(MAKE) B=$(WIN_B) DEPS=$(CURDIR)/build/deps-win RELEASE=1 $(WIN_B)/nova.exe
+	! nm $(WIN_B)/nova.exe | grep ' f_70' >/dev/null  # (no game code inside)
 	rm -rf build/dist && mkdir -p "$(DIST)/gamelib-src"
-	strip -s -o "$(DIST)/novarecomp.exe" $(WIN_B)/novarecomp.exe  # (no debug info or symbols: see above)
-	mkdir -p build/symbols && cp $(WIN_B)/novarecomp.exe build/symbols/novarecomp-$(VERSION)-windows.exe
-	cp $(WIN_B)/novarecomp.dll.a "$(DIST)/"
+	strip -s -o "$(DIST)/nova.exe" $(WIN_B)/nova.exe  # (no debug info or symbols: see above)
+	mkdir -p build/symbols && cp $(WIN_B)/nova.exe build/symbols/nova-$(VERSION)-windows.exe
+	cp $(WIN_B)/nova.dll.a "$(DIST)/"
 	tools/zig_slim.sh $(strip $(filter-out -Iruntime,$(GENFLAGS)))  # (zig with its runtime built ahead of time)
 	cp -R build/helper/novagen "$(DIST)/"
 	cp -R build/zig-slim "$(DIST)/zig"
@@ -330,12 +332,12 @@ dist:
 	cp third_party/fonts/Baloo2/OFL.txt "$(DIST)/Baloo2-OFL.txt"
 	cp recomplauncher.json "$(DIST)/"  # (the launcher's profile: setup, settings, saves)
 	cp README.md LICENSE "$(DIST)/"  # (licenses and source links of the bundled components: README "License")
-	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/novarecomp.exe | awk '(/ucrt64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | sort -u | \
+	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/nova.exe | awk '(/ucrt64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | sort -u | \
 	    xargs -I{} cp -u {} "$(DIST)/"
 	! ls "$(DIST)" | grep -iE 'x264|x265|xvid|postproc'  # (no GPL codec libraries in the release)
-	cd build/dist && if command -v zip >/dev/null; then zip -qr "NovaRecomp-$(VERSION)-windows.zip" "NovaRecomp"; \
-	    else /c/Windows/System32/tar.exe -a -cf "NovaRecomp-$(VERSION)-windows.zip" "NovaRecomp"; fi
-	@echo "build/dist/NovaRecomp-$(VERSION)-windows.zip"
+	cd build/dist && if command -v zip >/dev/null; then zip -qr "Nova-$(VERSION)-windows.zip" "Nova"; \
+	    else /c/Windows/System32/tar.exe -a -cf "Nova-$(VERSION)-windows.zip" "Nova"; fi
+	@echo "build/dist/Nova-$(VERSION)-windows.zip"
 
 # The generator's helper is frozen by PyInstaller in its own venv (build/gen-venv). PyInstaller only builds for the
 # OS it runs on. Windows: a python.org CPython 3.12, e.g. make gen-helper GEN_PY="py -3.12".
@@ -361,7 +363,7 @@ build/gen-venv/.ok:
 	$(GEN_VPY) -m pip install -q capstone==5.0.9 unicorn==2.1.4 lz4==4.4.5 pyinstaller==6.22.3
 	touch $@
 
-# Linux: build/dist/NovaRecomp-<version>-linux-<arch>.AppImage, built in Ubuntu 22.04 containers (podman) with SDL3, LGPL
+# Linux: build/dist/Nova-<version>-linux-<arch>.AppImage, built in Ubuntu 22.04 containers (podman) with SDL3, LGPL
 # FFmpeg, shaderc and the game code generator helper inside; the Vulkan loader and GPU drivers are the system's.
 # `make appimage` (ARCH: this machine's, or aarch64 cross-compiled), `make appimages` both. See docs/linux.md.
 appimage:

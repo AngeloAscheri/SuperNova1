@@ -12,7 +12,7 @@
 // LARECOMP_SETTINGS=<path>: another settings file (test runs never touch the player's)
 static const char *settings_file(void) {
     const char *e = getenv("LARECOMP_SETTINGS");
-    return e && *e ? e : "user/novarecomp.ini";  // (runtime/paths.c: the player's files in user/)
+    return e && *e ? e : "user/nova.ini";  // (runtime/paths.c: the player's files in user/)
 }
 
 Settings g_settings = {
@@ -171,7 +171,7 @@ void settings_load(void) {
     log_settings(true);
 }
 
-// The settings as novarecomp.ini has them, written through put: to the file, or to a buffer (Out.s) for the log
+// The settings as nova.ini has them, written through put: to the file, or to a buffer (Out.s) for the log
 typedef struct { FILE *f; char *s; size_t n, cap; } Out;
 static void put(void *ctx, const char *fmt, ...) {
     Out *o = ctx;
@@ -187,7 +187,7 @@ static void put(void *ctx, const char *fmt, ...) {
 
 static void write_settings(void *o) {
     const Settings *s = &g_settings;
-    put(o, "# NovaRecomp's settings (the menu edits them: F1, or Back + Start on a controller)\n");
+    put(o, "# Nova's settings (the menu edits them: F1, or Back + Start on a controller)\n");
     put(o, "aspect = %s\nfullscreen = %d\n", s->aspect == ASPECT_ORIGINAL ? "original" : "unlocked", s->fullscreen);
     if (s->res_mode == RES_FIXED) put(o, "resolution = %dp\n", s->res_lines);
     else put(o, "resolution = %s\n", s->res_mode == RES_Q75 ? "75%" : s->res_mode == RES_Q50 ? "50%" : "match");
