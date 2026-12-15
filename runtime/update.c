@@ -437,7 +437,7 @@ static void *install_thread(void *arg) {
             int r = p ? plat_proc_wait(p, true) : -1;
             snprintf(fresh, sizeof fresh, "%s/Nova", staging);
             char exe[1500];
-            snprintf(exe, sizeof exe, "%s/nova.exe", fresh);
+            snprintf(exe, sizeof exe, "%s/novarecomp.exe", fresh);
             if (r != 0 || !exists(exe)) snprintf(why, sizeof why, "the download couldn't be unpacked (tar %d)", r);
             else ok = swap_in(dir, fresh, why, sizeof why);
             plat_remove_tree(staging);

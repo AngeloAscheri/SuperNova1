@@ -65,7 +65,7 @@ body:
       label: Log (required)
       description: |
         **A bug report needs the log of the play session where the problem happened.** Every start of Nova writes a new log, named by the date and time it started (`nova_2026-12-04_18-36-22.log`), and keeps the newest 10. If you started Nova again after the problem, the newest log is from that later start: pick the one from the session where it happened, by its date and time. Drag it into this box.
-        - **Windows**: the `user\logs` folder next to `nova.exe`
+        - **Windows**: the `user\logs` folder next to `novarecomp.exe`
         - **Steam Deck / Linux**: the `user/logs` folder next to the AppImage (or `~/.local/share/nova/user/logs` if the AppImage's folder can't be written)
         - **Built from source**: `user/logs` next to the program (`build/user/logs`)
 

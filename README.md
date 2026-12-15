@@ -73,7 +73,7 @@ graphics run on your graphics card's Vulkan driver.
 3. Nova copies the files and prepares the game's code for your computer. This is done once and takes a few minutes.
 4. **Play.**
 
-To start a game without the start screen (Steam, Playnite): `nova.exe --play=smg1` starts Super Mario Galaxy,
+To start a game without the start screen (Steam, Playnite): `novarecomp.exe --play=smg1` starts Super Mario Galaxy,
 `--play=smg2` Super Mario Galaxy 2, and `--play` the one you played last.
 
 When a newer version is out, the start screen offers it and installs it in place. Your games, saves and settings stay.
@@ -139,7 +139,7 @@ form asks for what helps. Please check the open issues first, and report one pro
   Nova writes a new log, named by the date and time it started (`nova_2026-12-14_18-36-22.log`), and keeps the
   newest 10. If you started Nova again after the problem, the newest log is from that later start: pick the one from
   the session where it happened, by its date and time. The logs are in:
-  - **Windows**: `user\logs` next to `nova.exe`
+  - **Windows**: `user\logs` next to `novarecomp.exe`
   - **Linux and Steam Deck**: `user/logs` next to the AppImage (or `~/.local/share/nova/user/logs` when the
     AppImage's folder can't be written)
   - **Built from source**: `user/logs` next to the program (`build/user/logs`)
