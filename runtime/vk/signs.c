@@ -273,12 +273,37 @@ int sign_letter(const SignsState *s, int host) { return face_letter(host, s->pad
 bool sign_is_a(const SignsState *s) {
     return s->icons != SIGNS_KEYS && s->on_pad[BIND_A] <= SDL_GAMEPAD_BUTTON_NORTH && face_letter(s->on_pad[BIND_A], s->icons, s->face) == BIND_A;
 }
+// A PlayStation face button as its controller has it: a dark button in a white ring, its symbol in its own color (Cross
+// blue, Circle red, Square pink, Triangle green)
+static void ps_face_icon(const Canvas *c, Sign sign) {
+    static const uint8_t color[][3] = {[CROSS] = {124, 160, 240}, [RING] = {255, 102, 102}, [SQUARE] = {226, 142, 214}, [TRIANGLE] = {64, 222, 176}};
+    const int x0 = (int)fmaxf(0, c->left), x1 = (int)fminf((float)c->w, ceilf(c->left + SIGN_W * c->zoom));
+    const int y0 = (int)fmaxf(0, c->top), y1 = (int)fminf((float)c->h, ceilf(c->top + SIGN_H * c->zoom));
+    for (int y = c->shaded ? 0 : y0; y < (c->shaded ? c->h : y1); y++)
+        for (int x = c->shaded ? 0 : x0; x < (c->shaded ? c->w : x1); x++) {
+            float in = 0, rgb[3] = {0, 0, 0};
+            const float shade = c->shaded ? 1 - 0.18f * fmaxf(0, fminf(1, ((float)y - c->top) / c->zoom / SIGN_H)) : 1;
+            for (int k = 0; k < 16; k++) {  // (sixteen samples)
+                const float u = ((float)x + ((float)(k % 4) + 0.5f) / 4 - c->left) / c->zoom, v = ((float)y + ((float)(k / 4) + 0.5f) / 4 - c->top) / c->zoom;
+                const float d = outside(CIRCLE, u, v);
+                if (d >= 0) continue;
+                in++;
+                const float face = 40 * shade;  // (the button: near black)
+                const uint8_t *col = d < -7 && on_sign(sign, u, v) ? color[sign] : NULL;
+                for (int ch = 0; ch < 3; ch++) rgb[ch] += d > -3 ? 0 : d > -7 ? 255 * shade : col ? col[ch] * shade : face;
+            }
+            uint8_t *p = c->px + (y * c->w + x) * 4;
+            p[3] = (uint8_t)(in * 255 / 16);
+            for (int ch = 0; ch < 3; ch++) p[ch] = in > 0 ? (uint8_t)(rgb[ch] / in) : 0;
+        }
+}
 static void letter_icon(const Canvas *c, int b, int icons, const uint8_t *own) {
     static const Sign signs[] = {[BIND_A] = CROSS, [BIND_B] = RING, [BIND_X] = SQUARE, [BIND_Y] = TRIANGLE};
     static const char *const letters[] = {[BIND_A] = "A", [BIND_B] = "B", [BIND_X] = "X", [BIND_Y] = "Y"};
     const bool ps = icons == SIGNS_PLAYSTATION;
     if (own) copy(c, own);
-    else draw_icon(c, CIRCLE, ps ? signs[b] : NO_SIGN, ps ? NULL : letters[b]);
+    else if (ps) ps_face_icon(c, signs[b]);
+    else draw_icon(c, CIRCLE, NO_SIGN, letters[b]);
 }
 static void pad_icon(const Canvas *c, int host, int icons, int face, SignOwn *own, void *ctx) {  // (host: a face button is the place a Switch controller has it)
     const bool ps = icons == SIGNS_PLAYSTATION;

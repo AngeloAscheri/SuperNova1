@@ -306,14 +306,20 @@ static Page files(void) {
             if (!shown++) p.rows.push_back(heading("Mods"));
             Row r;
             r.id = std::string("mod ") + (g ? "2 " : "1 "), r.name = std::string(m.name) + (g ? "  (Galaxy 2)" : "  (Galaxy)");
-            r.help = num(m.files, " game files. OK: on or off. Left and right: up and down in the list; where two have the same file, the upper one's is used.");
+            r.help = (m.files && m.textures ? num(m.files, " game files and ") + num(m.textures, " textures made for Dolphin")
+                      : m.textures ? num(m.textures, " textures made for Dolphin (a texture pack)") : num(m.files, " game files")) +
+                     ". OK: on or off. Left and right: up and down in the list; where two have the same file, the upper one's is used.";
             r.value = [m] { return std::string(m.on ? "On" : "Off"); };
             r.choose = [i, m] { mods_set_on(i, !m.on), changed(); };
             r.step = [i](int d) { mods_move(i, d), changed(); };
             p.rows.push_back(r);
         }
     if (!n) p.rows.push_back(heading("Mods"));
-    p.rows.push_back(action("Open the mods folder", "A mod's folder goes into smg1 (Super Mario Galaxy) or smg2 (Super Mario Galaxy 2), with its romfs folder in it.", [] {
+    p.rows.push_back(toggle("Load texture packs at start", "Texture packs made for Dolphin: every picture is loaded as the game starts, so none shows the "
+                                                          "original first. Off: each is loaded the first time it's needed, after a moment.",
+                            &g_settings.texpack_prefetch));
+    p.rows.push_back(action("Open the mods folder", "A mod goes into smg1 (Super Mario Galaxy) or smg2 (Super Mario Galaxy 2): its folder, with its romfs folder "
+                                                    "or a texture pack in it, or its zip as downloaded.", [] {
         std::string at = "file://";
         if (rt_data_root()[0] != '/') at += '/';
         for (const char *c = rt_data_root(); *c; c++) at += *c == '\\' ? std::string("/") : *c == ' ' ? std::string("%20") : std::string(1, *c);

@@ -160,6 +160,7 @@ void settings_load(void) {
         KEY("check_updates") s->check_updates = n != 0;
         KEY("achievements") s->achievements = n != 0;
         KEY("achievement_popups") s->ach_popups = n != 0;
+        KEY("texpack_prefetch") s->texpack_prefetch = n != 0;
         KEY("mods_order") snprintf(s->mods_order, sizeof s->mods_order, "%s", val);
         KEY("mods_disabled") snprintf(s->mods_disabled, sizeof s->mods_disabled, "%s", val);
         else bind_settings_load(key, val);  // (bind_pad_*, bind_key_*: runtime/hle/bindings.c)
@@ -204,7 +205,7 @@ static void write_settings(void *o) {
     put(o, "cheat_health = %d\ncheat_lives = %d\ncheat_star_bits = %d\n", s->cheat_health, s->cheat_lives, s->cheat_star_bits);
     put(o, "fast_forward = %d\nlanguage = %s\nlast_game = %d\ncheck_updates = %d\n", s->fast_forward, g_language_codes[(unsigned)s->language < N_LANGUAGES ? s->language : 0], s->last_game,
         s->check_updates);
-    put(o, "achievements = %d\nachievement_popups = %d\n", s->achievements, s->ach_popups);
+    put(o, "achievements = %d\nachievement_popups = %d\ntexpack_prefetch = %d\n", s->achievements, s->ach_popups, s->texpack_prefetch);
     if (s->mods_order[0]) put(o, "mods_order = %s\n", s->mods_order);
     if (s->mods_disabled[0]) put(o, "mods_disabled = %s\n", s->mods_disabled);
     bind_settings_save(put, o);

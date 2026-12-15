@@ -160,6 +160,8 @@ void vk_scale_view_gone(GuestView *v) {
 }
 // A view in a descriptor: the twin's where there is one
 VkImageView vk_scale_view(VkImageView view) {
+    const VkImageView pack = vk_texpack_view(view);  // (a texture pack's picture in its place: texpack.c)
+    if (pack) return pack;
     GuestView *v = vk_guest_get((uint64_t)view);
     if (!v || !v->img || !v->img->twin) return view;
     pthread_mutex_lock(&lock);

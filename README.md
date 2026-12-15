@@ -31,12 +31,13 @@ graphics run on your graphics card's Vulkan driver.
 - **No gyro needed anywhere**: rays, star balls and gliders can be steered with the left stick too
 - Cutscenes and movies can be **skipped**, and the game **fast-forwarded**
 - Any button and key can be changed; the controller you pick up is the one that plays
-- The buttons the games name are your controller's - Xbox, PlayStation, Switch - or your keys and mouse, as you have them set,
-  from the texts to the help page and the pictures on tilting and spinning; pick up another device and they change with it
+- The buttons the games name are your controller's - Xbox, PlayStation (its colored symbols), Switch - or your keys and
+  mouse, as you have them set, from the texts to the help page and the pictures on tilting and spinning; pick up another
+  device and they change with it
 - A menu in the game (F1, or Back + Start on a controller) for the frame rate, resolution, controls, sound and cheats; the
   game stands still behind it
 - Your save from an emulator or a Switch backup, brought over on the start screen
-- Mods: folders with replacement game files, switched on and off on the start screen
+- Mods: Switch mods and Dolphin texture packs as downloaded (zips too), switched on and off on the start screen
 - **Achievements** (menu, Achievements page; off until you turn them on): RetroAchievements' sets for the Wii games, in
   our own words - so far the story, the power-ups, the comets, every galaxy's stars, Luigi's file in the first game, and in
   the second the Grand Stars, Power and green stars, Comet Medals, each world, the Chimp's records and the worlds' speedruns
@@ -95,11 +96,23 @@ On the start screen, **Settings > Files**:
 - **Saves**: those that Ryujinx, yuzu and its successors have for the games are listed; OK twice on one brings it over. Or
   choose the folder of a backup. The save you had is kept, and can be put back from the same list. NovaRecomp's own saves
   are in `user/save/smg1` and `user/save/smg2`.
-- **Mods**: put a mod's folder, with its `romfs` folder in it, into `mods/smg1` (Super Mario Galaxy) or `mods/smg2` (Super
-  Mario Galaxy 2). Where two mods change the same file, the upper one in the list is used. Code patches (`exefs`) don't
-  work: the games' code is compiled ahead of time.
-- **Texture packs** are mods too: PNG files in `<mod>/romfs/data/ondemand_texture_replace/MarioGalaxy/`, each named for the
-  texture it replaces (`<hash>.png`, as the games' own better textures in that folder are). They can be any size.
+- **Mods**: put a mod into `mods/smg1` (Super Mario Galaxy) or `mods/smg2` (Super Mario Galaxy 2) as you downloaded it - a
+  `.zip` is unpacked into a folder of its own the next time the list is read (unpack `.7z` and `.rar` files yourself). A
+  Switch mod's folder can hold its `romfs` folder in any of the usual ways: `romfs`, `<title id>/romfs`,
+  `atmosphere/contents/<title id>/romfs`, or one folder further down, so mods made for Eden, Ryujinx, yuzu or a Switch
+  (GameBanana's Switch ones) work as they come. Where two mods change the same file, the upper one in the list is used.
+  Code patches (`exefs`) don't work: the games' code is compiled ahead of time.
+- **Texture packs made for Dolphin** work too, as most of GameBanana's for these games are (for the Wii games):
+  `tex1_*.png` or `.dds` files anywhere in the mod's folder (`Load/Textures/RMG` and the like). The Switch releases kept
+  the Wii's textures, so each one the game draws is matched by Dolphin's own name for it. Not matched: textures the
+  Switch releases already replaced with their own sharper ones (many menu and HUD pictures, and the button icons, which
+  NovaRecomp draws for your controller anyway), Wii-compressed (CMPR) and palette textures. A pack's picture is loaded
+  the first time it's needed; **Load texture packs at start** (on the same page) loads them all as the game starts
+  instead. Mods made of the Wii games' own files (`.arc` levels and characters for Riivolution or Dolphin) don't work:
+  the Switch releases' files are of another kind.
+- **Texture packs in the Switch releases' own form**: PNG files in `<mod>/romfs/data/ondemand_texture_replace/MarioGalaxy/`,
+  each named for the texture it replaces (`<hash>.png`, as the games' own sharper textures in that folder are). They can
+  be any size.
 
 ## Keyboard and mouse
 
@@ -158,8 +171,8 @@ in release builds. You must provide your own legally obtained copy of the games.
 NovaRecomp's code is open source under the [MIT License](LICENSE). The license covers NovaRecomp's code only - it grants
 nothing for Nintendo's games, which you must supply yourself.
 
-Third-party components keep their own licenses: Dear ImGui (MIT), rcheevos (MIT), the QR Code generator (MIT), the Baloo 2
-font (SIL OFL 1.1),
+Third-party components keep their own licenses: Dear ImGui (MIT), rcheevos (MIT), the QR Code generator (MIT), miniz (MIT),
+the Baloo 2 font (SIL OFL 1.1),
 SDL 3 (zlib), FFmpeg (LGPL 2.1+, linked dynamically), shaderc (Apache 2.0), the Zig compiler (MIT; its LLVM / Clang / LLD:
 Apache 2.0 with LLVM exceptions) and the game code generator helper's libraries listed below (Unicorn is under the GPL: the
 helper is a separate program the setup runs, and its sources are this repository plus Unicorn's published sources).
@@ -181,6 +194,7 @@ helper is a separate program the setup runs, and its sources are this repository
 | Baloo 2 font (SemiBold) | 1.640 | SIL OFL 1.1 | https://github.com/EkType/Baloo2 |
 | rcheevos (its server API, built in: RetroAchievements) | 12.5.0 (commit 5a109c7) | MIT | https://github.com/RetroAchievements/rcheevos |
 | QR Code generator, C version (built in: logging in from a phone) | commit 9a217d4 | MIT | https://github.com/nayuki/QR-Code-generator |
+| miniz (its inflater, built in: mods' zips and PNGs) | 3.1.2 | MIT | https://github.com/richgel999/miniz |
 
 The build scripts that fetch and build these (with checksums) are in this repository. The Windows build takes SDL 3, shaderc,
 libiconv and the compiler runtime from MSYS2's UCRT64 packages (https://packages.msys2.org, which links each package's

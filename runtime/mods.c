@@ -2,6 +2,8 @@
 // folder in mods/smg1 or mods/smg2, as mods for the Switch or an emulator come:
 //   <mod>/romfs, <mod>/<title id>/romfs, <mod>/contents/<title id>/romfs, <mod>/atmosphere/contents/<title id>/romfs,
 //   or the same one folder further down, when the archive held a folder with the mod in it.
+// Or a texture pack made for the Wii game in Dolphin, as most of GameBanana's are: tex1_*.png files anywhere in the folder
+// (runtime/vk/texpack.c). A mod's zip, put there as downloaded, is unpacked into a folder of its name first.
 // Where two mods have the same file, the higher one's is used. The order and what's switched off are kept in the settings
 // (mods_order, mods_disabled: "smg1/<name>", '|' between them); a new mod is on, below the others. Changes are used from
 // the game's next start. Code patches (exefs) can't be: the game's code is compiled ahead of time.
@@ -16,6 +18,7 @@
 #include <sys/stat.h>
 
 #include "hle/game.h"
+#include "unpack.h"
 #include "platform.h"
 #include "rt.h"
 #include "settings.h"
@@ -55,6 +58,44 @@ static int count_files(const char *dir) {
     }
     if (d) closedir(d);
     return n;
+}
+// Its Dolphin texture pack: how many tex1_*.png files the folder has, a few levels down
+static int count_textures(const char *dir, int depth) {
+    DIR *d = depth < 8 ? opendir(dir) : NULL;
+    int n = 0;
+    for (struct dirent *e; d && (e = readdir(d));) {
+        char p[1400];
+        if (e->d_name[0] == '.') continue;
+        snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        const size_t l = strlen(e->d_name);
+        if (!strncmp(e->d_name, "tex1_", 5) && l > 4 && (same(e->d_name + l - 4, ".png") || same(e->d_name + l - 4, ".dds"))) n++;
+        else if (is_dir(p)) n += count_textures(p, depth + 1);
+    }
+    if (d) closedir(d);
+    return n;
+}
+// A zip put into the folder as downloaded: unpacked into a folder of its name, once (7z and rar: the player unpacks them)
+static void unpack_zips(const char *dir) {
+    DIR *d = opendir(dir);
+    for (struct dirent *e; d && (e = readdir(d));) {
+        const size_t l = strlen(e->d_name);
+        if (l < 5 || e->d_name[0] == '.') continue;
+        char zip[1100], to[1100], why[300] = "";
+        snprintf(zip, sizeof zip, "%s/%s", dir, e->d_name);
+        if (same(e->d_name + l - 3, ".7z") || same(e->d_name + l - 4, ".rar")) {
+            snprintf(to, sizeof to, "%s/%.*s", dir, (int)(l - (e->d_name[l - 3] == '.' ? 3 : 4)), e->d_name);
+            if (!is_dir(to)) LOG("[mods] %s: a 7z or rar archive - unpack it into a folder of its own there\n", zip);
+            continue;
+        }
+        if (!same(e->d_name + l - 4, ".zip")) continue;
+        snprintf(to, sizeof to, "%s/%.*s", dir, (int)(l - 4), e->d_name);
+        if (is_dir(to)) continue;
+        int files;
+        const uint64_t t0 = plat_now_ns();
+        bool ok = zip_extract(zip, to, &files, why, sizeof why);
+        LOG("[mods] %s: %s, %d files in %.1f s%s%s\n", zip, ok ? "unpacked" : "not unpacked", files, (double)(plat_now_ns() - t0) / 1e9, ok ? "" : ": ", ok ? "" : why);
+    }
+    if (d) closedir(d);
 }
 static bool find_romfs(const char *base, const char *title, char *out, size_t cap) {
     static const char *const ways[][2] = {{NULL}, {"contents"}, {"atmosphere", "contents"}};
@@ -103,6 +144,7 @@ void mods_scan(void) {
         char dir[64];
         snprintf(dir, sizeof dir, "mods/%s", k_games[g].id);
         mkdir(dir, 0755);
+        unpack_zips(dir);
         DIR *d = opendir(dir);
         for (struct dirent *e; d && count < MODS_MAX && (e = readdir(d));) {
             char base[1100], inner[1400] = "";
@@ -121,16 +163,19 @@ void mods_scan(void) {
                 }
                 if (s) closedir(s);
             }
-            if (!found) { LOG("[mods] %s: no game files in it (a romfs folder)\n", base); continue; }
+            m->textures = count_textures(base, 0);
+            if (!found) m->romfs[0] = 0;
+            if (!found && !m->textures) { LOG("[mods] %s: no game files in it (a romfs folder) and no texture pack (tex1_*.png)\n", base); continue; }
             m->on = place(g_settings.mods_disabled, m) < 0;
-            m->files = count_files(m->romfs);
+            m->files = found ? count_files(m->romfs) : 0;
             count++;
         }
         if (d) closedir(d);
     }
     qsort(mods, (size_t)count, sizeof *mods, by_place);
     if (count) keep();
-    for (int i = 0; i < count; i++) LOG("[mods] %s/%s: %s, %d files\n", k_games[mods[i].game].id, mods[i].name, mods[i].on ? "on" : "off", mods[i].files);
+    for (int i = 0; i < count; i++)
+        LOG("[mods] %s/%s: %s, %d game files, %d textures for Dolphin\n", k_games[mods[i].game].id, mods[i].name, mods[i].on ? "on" : "off", mods[i].files, mods[i].textures);
     pthread_mutex_unlock(&lock);
 }
 int mods_count(void) { return count; }
@@ -161,9 +206,19 @@ int mods_romfs_roots(char (*root)[1100], char (*name)[256], int max) {
     pthread_mutex_lock(&lock);
     int n = 0;
     for (int i = 0; i < count && n < max; i++) {
-        if (!mods[i].on || strcmp(k_games[mods[i].game].id, game_info()->id)) continue;
+        if (!mods[i].on || !mods[i].romfs[0] || strcmp(k_games[mods[i].game].id, game_info()->id)) continue;
         snprintf(root[n], 1100, "%s", mods[i].romfs), snprintf(name[n], 256, "%s", mods[i].name);
         n++;
+    }
+    pthread_mutex_unlock(&lock);
+    return n;
+}
+int mods_texture_roots(char (*root)[1100], int max) {
+    pthread_mutex_lock(&lock);
+    int n = 0;
+    for (int i = 0; i < count && n < max; i++) {
+        if (!mods[i].on || !mods[i].textures || strcmp(k_games[mods[i].game].id, game_info()->id)) continue;
+        snprintf(root[n++], 1100, "mods/%s/%s", k_games[mods[i].game].id, mods[i].name);
     }
     pthread_mutex_unlock(&lock);
     return n;

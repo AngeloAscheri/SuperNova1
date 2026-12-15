@@ -67,6 +67,10 @@ VkImageView vk_scale_presented(VkImage img, VkImageView own, VkFormat format);
 // ---- prompts.c: the button icons of the controller in use
 void vk_prompts_upload(GuestImage *from, GuestImage *to, const VkImageCopy *r);  // (as the game copies a texture to the GPU)
 void vk_prompts_image_gone(GuestImage *g);
+// ---- texpack.c: Dolphin texture packs
+void vk_texpack_upload(GuestImage *from, GuestImage *to, const VkImageCopy *r);  // (as the game copies a texture to the GPU)
+VkImageView vk_texpack_view(VkImageView view);  // the pack's picture in a texture's place, VK_NULL_HANDLE: none
+void vk_texpack_image_gone(GuestImage *g);
 void vk_prompts_frame(void);
 
 // ---- spirv.c

@@ -57,6 +57,7 @@ typedef struct {
     bool achievements;     // achievements are earned in play (runtime/hle/achievements.c; the Achievements page). Off by
                            // default: nothing pops up over the game until it's turned on
     bool ach_popups;       // ... each with a popup (off: still earned, and sent to RetroAchievements when logged in)
+    bool texpack_prefetch; // the Dolphin texture packs' pictures all loaded as the game starts (runtime/vk/texpack.c)
     char mods_order[2048];     // mods (runtime/mods.c): their folders' names, highest priority first, '|' between them
     char mods_disabled[2048];  // ... and those switched off
 } Settings;
