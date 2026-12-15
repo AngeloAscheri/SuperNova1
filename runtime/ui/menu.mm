@@ -322,8 +322,10 @@ static Page files(void) {
     p.rows.push_back(action("Look again", "For new saves and mods.", [] { files_note.clear(), look_for_files(); }));
     return p;
 }
+Page achievements_page(bool in_game);  // (achievements_ui.mm)
 std::vector<Page> settings_pages(bool in_game) {
-    std::vector<Page> p = {video(in_game), controls(in_game), buttons(in_game), sound(in_game), game_page(in_game), cheats(in_game)};
+    std::vector<Page> p = {video(in_game), controls(in_game), buttons(in_game), sound(in_game), game_page(in_game), cheats(in_game),
+                           achievements_page(in_game)};
     if (!in_game) p.push_back(files());
     return p;
 }
@@ -339,18 +341,20 @@ bool settings_draw(Box b, bool in_game) {
     std::vector<Page> pages = settings_pages(in_game);
     panel(b);
     int n = (int)pages.size();
-    if (pressed(TAB_LEFT)) tab = (tab + n - 1) % n, focus("");
-    if (pressed(TAB_RIGHT)) tab = (tab + 1) % n, focus("");
+    if (pressed(TAB_LEFT)) tab = (tab + n - 1) % n, focus(""), type_into(nullptr);
+    if (pressed(TAB_RIGHT)) tab = (tab + 1) % n, focus(""), type_into(nullptr);
     float w = (b.w - 88 - (float)(n - 1) * 18) / (float)n;
     for (int i = 0; i < n; i++) {
         Box t = {b.x + 44 + (float)i * (w + 18), b.y + 32, w, 62};
         Item it = item("tab/" + pages[(size_t)i].name, t);
         if (it.chosen) tab = i;
         pill(t, i == tab ? fmaxf(0.85f, it.glow) : it.glow * 0.6f);
-        text(NORMAL, 31, t.x + t.w / 2, t.y + t.h / 2, INK, pages[(size_t)i].name, 0.5f);
+        const float fits = (t.w - 24) / fmaxf(1, text_width(NORMAL, 31, pages[(size_t)i].name)) * 31;  // (a long name: smaller)
+        text(NORMAL, fminf(31, fits), t.x + t.w / 2, t.y + t.h / 2, INK, pages[(size_t)i].name, 0.5f);
     }
     const Page &p = pages[(size_t)tab];
     rows("page/" + p.name, {b.x + 50, b.y + 118, b.w - 112, b.h - 138}, p.rows);
+    if (p.over) p.over({b.x + 50, b.y + 118, b.w - 112, b.h - 138});
     if (focused(""))  // (a new page: its first row)
         for (auto &r : p.rows) if (!r.heading) { focus("page/" + p.name + "/" + r.id + r.name); break; }
     {   // (a button set: kept)
@@ -402,6 +406,12 @@ extern "C" bool menu_handle_event(const SDL_Event *e) {
 }
 extern "C" void menu_apply_window_requests(void *w) {
     if (want_fullscreen.exchange(false)) SDL_SetWindowFullscreen((SDL_Window *)w, g_settings.fullscreen);
+    static bool text_on;  // (a text typed into: the window's text input, for every keyboard layout)
+    if (ui::typing() != text_on) {
+        text_on = ui::typing();
+        if (text_on) SDL_StartTextInput((SDL_Window *)w);
+        else SDL_StopTextInput((SDL_Window *)w);
+    }
     switch (want_restart.exchange(0)) {
     case 1:
         SDL_setenv_unsafe("LARECOMP_START_SCREEN", "1", 1);
@@ -441,10 +451,12 @@ void ui_test_keys(void) {
     }
 }
 
+bool achievements_popup_wanted(void);  // (achievements_ui.mm)
+void achievements_popup_draw(void);
 extern "C" void menu_render(void *cmd, uint32_t w, uint32_t h) {
     const bool show = open_now;
-    const bool dark = skip_running(), hint = skip_hint(), fast = !dark && game_speed() > 1;
-    if (!show && !g_settings.show_fps && !dark && !hint && !fast) return;
+    const bool dark = skip_running(), hint = skip_hint(), fast = !dark && game_speed() > 1, popup = achievements_popup_wanted();
+    if (!show && !g_settings.show_fps && !dark && !hint && !fast && !popup) return;
     if (show) ui_test_keys();
     if (!begin((float)w, (float)h)) return;
     if (show) {
@@ -464,6 +476,7 @@ extern "C" void menu_render(void *cmd, uint32_t w, uint32_t h) {
             const float x = W - 96 + (float)i * 28, y = 48;
             dl->AddTriangleFilled(P(x, y - 18), P(x + 26, y), P(x, y + 18), IM_COL32(255, 222, 70, 230));
         }
+    if (popup) achievements_popup_draw();
     if (g_settings.show_fps) {
         char t[40];
         snprintf(t, sizeof t, "%.0f", vk_shown_rate());

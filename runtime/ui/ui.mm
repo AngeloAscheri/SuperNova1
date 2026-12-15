@@ -56,7 +56,33 @@ static void stick(int &was, float v, Key neg, Key pos) {
     if (is) hold(is < 0 ? neg : pos, true);
     was = is;
 }
+static std::string *typed;  // (type_into)
+static size_t typed_max;
+void type_into(std::string *text, int max_len) {
+    pthread_mutex_lock(&lock);
+    typed = text, typed_max = (size_t)max_len;
+    pthread_mutex_unlock(&lock);
+}
+bool typing(const std::string *text) { return typed && (!text || typed == text); }
 bool event(const SDL_Event *e) {
+    if (typed) {  // (the keyboard is typing: its keys are the text's)
+        pthread_mutex_lock(&lock);
+        bool used = false;
+        if (typed && e->type == SDL_EVENT_TEXT_INPUT) {
+            for (const char *c = e->text.text; *c && typed->size() < typed_max; c++) *typed += *c;
+            used = true;
+        } else if (typed && e->type == SDL_EVENT_KEY_DOWN) {
+            if (e->key.scancode == SDL_SCANCODE_BACKSPACE) {
+                while (!typed->empty() && ((unsigned char)typed->back() & 0xC0) == 0x80) typed->pop_back();  // (a whole character)
+                if (!typed->empty()) typed->pop_back();
+            } else if (e->key.scancode == SDL_SCANCODE_RETURN || e->key.scancode == SDL_SCANCODE_KP_ENTER || e->key.scancode == SDL_SCANCODE_ESCAPE || e->key.scancode == SDL_SCANCODE_TAB)
+                typed = nullptr;
+            used = true;
+        } else if (e->type == SDL_EVENT_KEY_UP)
+            used = true;
+        pthread_mutex_unlock(&lock);
+        if (used) return true;
+    }
     switch (e->type) {
     case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: {
         const bool down = e->type == SDL_EVENT_KEY_DOWN;

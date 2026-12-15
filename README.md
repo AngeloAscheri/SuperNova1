@@ -37,6 +37,17 @@ graphics run on your graphics card's Vulkan driver.
   game stands still behind it
 - Your save from an emulator or a Switch backup, brought over on the start screen
 - Mods: folders with replacement game files, switched on and off on the start screen
+- **Achievements** (menu, Achievements page; off until you turn them on): RetroAchievements' sets for the Wii games, in
+  our own words - so far the story, the power-ups, the comets, every galaxy's stars, Luigi's file in the first game, and in
+  the second the Grand Stars, Power and green stars, Comet Medals, each world, the Chimp's records and the worlds' speedruns
+  by your best times. Earned as they happen in play, with a popup, and kept in `achievements-smg1.txt` and
+  `achievements-smg2.txt` in the `user` folder; what a file already holds when it's loaded doesn't count, cheats don't stop
+  them. The challenges inside the levels (no jumping, under a time, so many coins) are still to come
+- **RetroAchievements** (Achievements page): log in with your retroachievements.org account (or from your phone, with a
+  QR code) and what you earn goes to your account, to those Wii sets, in Casual mode (RetroAchievements lets ports use
+  their sets that way). Ones earned before logging in, or offline, go when the server can be reached. While you're logged
+  in, the page and the popups show the sets' own names and descriptions. Only a login token is kept, in
+  `retroachievements.txt` in the `user` folder, not your password
 - A Wii Remote and Nunchuk, with a sensor bar, plays as on the Wii
 - Portable: saves, settings and logs are in the `user` folder next to the program
 
@@ -133,6 +144,8 @@ where others can upvote them.
   [LAS Recomp](https://github.com/peiikai/LASRecomp) (MIT).
 - The decompilations of the Wii games, [Petari](https://github.com/SMGCommunity/Petari) and
   [Garigari](https://github.com/SMGCommunity/Garigari) (CC0), showed how Galaxy works inside.
+- The achievements follow RetroAchievements' sets for the Wii games: [Super Mario Galaxy](https://retroachievements.org/game/189)
+  (by TheMysticalOne and suspect15) and [Super Mario Galaxy 2](https://retroachievements.org/game/190) (by KiwiTaco).
 
 ## Legal
 
@@ -145,7 +158,8 @@ in release builds. You must provide your own legally obtained copy of the games.
 NovaRecomp's code is open source under the [MIT License](LICENSE). The license covers NovaRecomp's code only - it grants
 nothing for Nintendo's games, which you must supply yourself.
 
-Third-party components keep their own licenses: Dear ImGui (MIT), the Baloo 2 font (SIL OFL 1.1),
+Third-party components keep their own licenses: Dear ImGui (MIT), rcheevos (MIT), the QR Code generator (MIT), the Baloo 2
+font (SIL OFL 1.1),
 SDL 3 (zlib), FFmpeg (LGPL 2.1+, linked dynamically), shaderc (Apache 2.0), the Zig compiler (MIT; its LLVM / Clang / LLD:
 Apache 2.0 with LLVM exceptions) and the game code generator helper's libraries listed below (Unicorn is under the GPL: the
 helper is a separate program the setup runs, and its sources are this repository plus Unicorn's published sources).
@@ -165,6 +179,8 @@ helper is a separate program the setup runs, and its sources are this repository
 | Unicorn (game code generator) | 2.1.4 | GPL 2.0 (Python bindings: BSD) | https://pypi.org/project/unicorn/2.1.4/ |
 | python-lz4 (game code generator; includes LZ4) | 4.4.5 | BSD 3-clause; LZ4: BSD 2-clause | https://pypi.org/project/lz4/4.4.5/ |
 | Baloo 2 font (SemiBold) | 1.640 | SIL OFL 1.1 | https://github.com/EkType/Baloo2 |
+| rcheevos (its server API, built in: RetroAchievements) | 12.5.0 (commit 5a109c7) | MIT | https://github.com/RetroAchievements/rcheevos |
+| QR Code generator, C version (built in: logging in from a phone) | commit 9a217d4 | MIT | https://github.com/nayuki/QR-Code-generator |
 
 The build scripts that fetch and build these (with checksums) are in this repository. The Windows build takes SDL 3, shaderc,
 libiconv and the compiler runtime from MSYS2's UCRT64 packages (https://packages.msys2.org, which links each package's

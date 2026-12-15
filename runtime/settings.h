@@ -54,6 +54,9 @@ typedef struct {
     int language;          // LANG_AUTO or an index into g_language_codes
     int last_game;         // the one played last, 0 or 1: the start screen points at it
     bool check_updates;    // the start screen asks GitHub for a newer release
+    bool achievements;     // achievements are earned in play (runtime/hle/achievements.c; the Achievements page). Off by
+                           // default: nothing pops up over the game until it's turned on
+    bool ach_popups;       // ... each with a popup (off: still earned, and sent to RetroAchievements when logged in)
     char mods_order[2048];     // mods (runtime/mods.c): their folders' names, highest priority first, '|' between them
     char mods_disabled[2048];  // ... and those switched off
 } Settings;

@@ -16,6 +16,8 @@ save/
 /user/
 /logs/
 /novarecomp.ini
+/achievements-*.txt
+/retroachievements.txt
 /mods/
 /build_*.log
 # tools and Python environments (machine-specific)
