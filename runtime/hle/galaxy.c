@@ -174,4 +174,105 @@ int gx_mode(void) { uint64_t m = gx_mario(); return m ? h(m + L()->mode) : -1; }
 int gx_health(void) { uint64_t m = gx_mario(); return m ? (int)w(m + L()->health) : -1; }
 int gx_max_health(void) { uint64_t m = gx_mario(); return m ? (int)w(m + L()->max_health) : -1; }
 
-void galaxy_track(void) {}
+// ------------------------------------------------------------------ the run: one star's attempt, from entering it
+// A run starts as a galaxy's star begins (the stage and its scenario, not a hub) and lasts until the player leaves it;
+// dying and going on from a checkpoint is the same run. Counted each game frame: its time, the presses of jump (A, B)
+// and spin (X, Y) as the game reads them (input.c), the game's own count of lives lost, the hits Mario takes, the
+// power-ups he has had. A star collected - again too - is a clear: Galaxy's per-galaxy record says so
+// (GameDataTemporaryInGalaxy::receiveStageResultParam: status 1, the star, and the run's star bits and coins); Galaxy 2
+// counts each star's clears in the save.
+uint32_t input_presses(int button);  // (runtime/hle/input.c)
+static GxRun R;
+static bool playable(const char *stage) {
+    static const char *const hubs[] = {"AstroGalaxy", "PeachCastleGardenGalaxy", "MarioFaceShipGalaxy", "PeachCastleGalaxy", "FileSelect", "StaffRollGalaxy",
+                                       "ChildRoomGalaxy", "EpilogueDemoStage"};
+    if (!strstr(stage, "Galaxy") || !strncmp(stage, "WorldMap", 8)) return false;
+    for (size_t i = 0; i < sizeof hubs / sizeof *hubs; i++) if (!strcmp(stage, hubs[i])) return false;
+    return true;
+}
+static uint64_t run_record(void) {  // (Galaxy: GameDataTemporaryInGalaxy; Galaxy 2: its counterpart, further down)
+    const uint64_t d = at(at(L()->system) + 0x18);
+    return ach_game_now() ? at(at(at(at(d) + 0x20) + 0x30) + 0x20) : at(d);
+}
+static uint64_t playing_result(void) {  // (Galaxy: the scene's ScenePlayingResult, object 0x24: its coins and purple coins)
+    const Layout *l = L();
+    const uint64_t objs = at(at(at(at(l->system) + 0x48) + l->scene_off) + 0x20);
+    return ach_game_now() || !objs ? 0 : at(objs + 0x24 * 8);
+}
+int gx_run_coins(void) { const uint64_t r = playing_result(); return r ? (int)w(r + 0x14) : 0; }
+int gx_run_purple(void) { const uint64_t r = playing_result(); return r ? (int)w(r + 0x18) : 0; }
+int gx_run_bits(void) { const uint64_t t = run_record(); return t ? (int)w(t + (ach_game_now() ? 0x54 : 0x44)) : 0; }
+static int misses(void) { return gx_value(ach_game_now() ? 24 : 17); }  // (the game's lives lost, ever)
+static uint32_t buttons(int a, int b) { return input_presses(a) + input_presses(b); }
+static int clears(uint64_t g, int i) {  // (Galaxy 2: a star's clears)
+    const uint64_t arr = at(g + 0x10);
+    return arr && i < (int)w(g + 0x18) ? h(arr + (uint64_t)i * 16 + 0xA) : 0;
+}
+const GxRun *gx_run(void) { return R.stage[0] ? &R : NULL; }
+
+void galaxy_track(void) {
+    char scene[33], stage[33];
+    int n;
+    if (!game_where(scene, stage, &n) || strcmp(scene, "Game")) return;
+    if (!playable(stage)) { R.stage[0] = 0; return; }
+    static int dbg = -1;  // (test) LARECOMP_RUN_LOG=1: the run's counts every second
+    if (dbg < 0) dbg = getenv("LARECOMP_RUN_LOG") != NULL;
+    if (strcmp(R.stage, stage) || R.scenario != n) {
+        memset(&R, 0, sizeof R);
+        snprintf(R.stage, sizeof R.stage, "%s", stage);
+        R.scenario = n, R.miss0 = misses(), R.last_health = -1, R.last_mode = -1;
+        R.jump0 = buttons(0, 1), R.spin0 = buttons(2, 3), R.crouch0 = input_presses(8);
+        const uint64_t t = run_record();
+        R.last_status = t && !ach_game_now() ? (int)w(t + 0x0C) : 0;
+        if (ach_game_now()) {
+            find_save();
+            const uint64_t g = galaxy(stage);
+            for (int i = 0; i < 16 && g; i++) R.clears0[i] = clears(g, i);
+        }
+        LOG("[achievement] a run: %s, star %d\n", stage, n);
+    }
+    R.frames++;
+    R.jumps = (int)(buttons(0, 1) - R.jump0), R.spins = (int)(buttons(2, 3) - R.spin0), R.crouches = (int)(input_presses(8) - R.crouch0);
+    find_save();
+    R.deaths = misses() - R.miss0;
+    const int hp = gx_health(), mode = gx_mode();
+    if (hp >= 0) {
+        if (R.last_health > 0 && hp < R.last_health) R.hits++;
+        R.last_health = hp;
+    }
+    if (mode >= 0 && mode < 32) {
+        if (mode != R.last_mode) R.entered[mode]++;
+        R.modes |= 1u << mode, R.last_mode = mode;
+    }
+    const int coins = gx_run_coins(), bits = gx_run_bits(), purple = gx_run_purple();
+    if (coins > R.most_coins) R.most_coins = coins;
+    if (bits > R.most_bits) R.most_bits = bits;
+    if (purple > R.most_purple) R.most_purple = purple;
+    if (dbg && R.frames % 60 == 0)
+        LOG("[run] %s %d: %u frames, jumps %d spins %d crouches %d, deaths %d hits %d, modes %#x, coins %d bits %d purple %d, health %d\n", R.stage, R.scenario, R.frames,
+            R.jumps, R.spins, R.crouches, R.deaths, R.hits, R.modes, coins, bits, purple, hp);
+    // a star collected: a clear
+    int star = 0, clear_bits = bits, clear_coins = coins;
+    if (!ach_game_now()) {
+        const uint64_t t = run_record();
+        const int st = t ? (int)w(t + 0x0C) : 0;
+        if (st == 1 && R.last_status != 1 && t) star = (int16_t)h(t + 0x10), clear_bits = (int)w(t + 0x44), clear_coins = (int)w(t + 0x4C);
+        R.last_status = st;
+    } else {
+        const uint64_t g = galaxy(stage);
+        for (int i = 0; i < 16 && g && !star; i++) {
+            const int c = clears(g, i);
+            if (c > R.clears0[i]) star = i + 1;
+            R.clears0[i] = c;
+        }
+    }
+    if (star > 0) {
+        GxClear c = {.star = star, .frames = R.frames, .jumps = R.jumps, .spins = R.spins, .deaths = R.deaths, .hits = R.hits, .modes = R.modes,
+                     .mode = mode, .health = hp, .bits = clear_bits, .coins = clear_coins, .purple = R.most_purple};
+        snprintf(c.galaxy, sizeof c.galaxy, "%s", stage);
+        memcpy(c.entered, R.entered, sizeof c.entered);
+        LOG("[achievement] a clear: %s star %d, %.1f s, jumps %d spins %d deaths %d hits %d, modes %#x (now %d), health %d, star bits %d coins %d purple %d\n", stage, star,
+            R.frames / 60.0, R.jumps, R.spins, R.deaths, R.hits, R.modes, mode, hp, clear_bits, clear_coins, R.most_purple);
+        ach_on_clear(&c);
+    }
+}

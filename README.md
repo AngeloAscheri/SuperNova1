@@ -39,11 +39,13 @@ graphics run on your graphics card's Vulkan driver.
 - Your save from an emulator or a Switch backup, brought over on the start screen
 - Mods: Switch mods and Dolphin texture packs as downloaded (zips too), switched on and off on the start screen
 - **Achievements** (menu, Achievements page; off until you turn them on): RetroAchievements' sets for the Wii games, in
-  our own words - so far the story, the power-ups, the comets, every galaxy's stars, Luigi's file in the first game, and in
-  the second the Grand Stars, Power and green stars, Comet Medals, each world, the Chimp's records and the worlds' speedruns
-  by your best times. Earned as they happen in play, with a popup, and kept in `achievements-smg1.txt` and
-  `achievements-smg2.txt` in the `user` folder; what a file already holds when it's loaded doesn't count, cheats don't stop
-  them. The challenges inside the levels (no jumping, under a time, so many coins) are still to come
+  our own words - 154 of their 260 so far: the story, the power-ups, the comets, every galaxy's stars, Luigi's file in the
+  first game, and in the second the Grand Stars, Power and green stars, Comet Medals, each world, the Chimp's records and
+  the worlds' speedruns by your best times; and challenges within a star's run - under a time, without jumping, with so
+  many coins or Star Bits, without a hit or a life lost, with or without a power-up. Earned as they happen in play, with a
+  popup, and kept in `achievements-smg1.txt` and `achievements-smg2.txt` in the `user` folder; what a file already holds
+  when it's loaded doesn't count, cheats don't stop them. A run's time counts from the moment the star's galaxy starts.
+  More of the sets to come
 - **RetroAchievements** (Achievements page): log in with your retroachievements.org account (or from your phone, with a
   QR code) and what you earn goes to your account, to those Wii sets, in Casual mode (RetroAchievements lets ports use
   their sets that way). Ones earned before logging in, or offline, go when the server can be reached. While you're logged
