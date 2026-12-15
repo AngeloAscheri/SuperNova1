@@ -17,3 +17,31 @@ void galaxy_dump(void);
 uint64_t gx_mario(void);         // MarioActor (0: none now)
 int gx_mode(void);               // his power-up (PlayerMode), -1: no Mario
 int gx_health(void), gx_max_health(void);
+// The run: one star's attempt (galaxy.c galaxy_track)
+typedef struct {
+    char stage[33];
+    int scenario;
+    uint32_t frames;        // game frames since it began
+    int jumps, spins, crouches;  // presses
+    int deaths, hits;       // lives lost, hits taken
+    uint32_t modes;         // a bit per power-up had (PlayerMode)
+    int entered[32];        // how many times each was taken on
+    int most_coins, most_bits, most_purple;
+    // (the tracker's own)
+    int miss0, last_health, last_mode, last_status, clears0[16];
+    uint32_t jump0, spin0, crouch0;
+} GxRun;
+const GxRun *gx_run(void);  // the run now (NULL: in none)
+int gx_run_coins(void), gx_run_bits(void), gx_run_purple(void);
+// A star collected, again too: what the run was like then
+typedef struct {
+    char galaxy[33];
+    int star;
+    uint32_t frames;
+    int jumps, spins, deaths, hits;
+    uint32_t modes;
+    int entered[32];
+    int mode, health;       // Mario's as he took it
+    int bits, coins, purple;
+} GxClear;
+void ach_on_clear(const GxClear *c);  // (runtime/hle/ach_list.c)

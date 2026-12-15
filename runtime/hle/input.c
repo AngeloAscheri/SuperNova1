@@ -545,6 +545,8 @@ static uint64_t wiimote_buttons(int32_t s[2]) {
 // ================================================================== what the game reads
 static int32_t clamp_axis(int32_t v) { return v > 32767 ? 32767 : v < -32767 ? -32767 : v; }
 // NpadFullKeyState / NpadHandheldState / NpadJoy*State: {int64 sampling, u64 buttons, left {x, y}, right {x, y}, u32 attributes}
+static _Atomic uint32_t g_presses[12];
+uint32_t input_presses(int button) { return button >= 0 && button < 12 ? g_presses[button] : 0; }  // (BIND_A ... BIND_MINUS)
 static void fill_state(Cpu *c) {
     uint8_t *out = (uint8_t *)(uintptr_t)c->x[0];
     const uint32_t id = *(uint32_t *)(uintptr_t)c->x[1];
@@ -593,6 +595,12 @@ static void fill_state(Cpu *c) {
         if (s[i * 2 + 1] < -16000) b |= BIT(19 + i * 4);
     }
     *(uint64_t *)(out + 8) = b;
+    {   // (each button's presses as the game sees them: runtime/hle/galaxy.c counts jumps and spins in a run)
+        static uint64_t was;
+        const uint64_t rise = b & ~was;
+        was = b;
+        for (int i = 0; i < 12; i++) if (rise >> i & 1) atomic_fetch_add(&g_presses[i], 1);
+    }
     for (int i = 0; i < 4; i++) *(int32_t *)(out + 16 + i * 4) = s[i];
     *(uint32_t *)(out + 32) = 1;  // IsConnected
     static uint64_t last_b;

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../hle.h"
 #include "ach_list.h"
 #include "galaxy.h"
 
@@ -28,15 +29,32 @@ enum Kind {
     K_MODE,        // Mario's power-up is n now
     K_MAX_HEALTH,  // Mario's health can go up to n
     K_SPECIAL,     // a moment special() sees (n: S_*)
+    K_RACE,        // Galaxy: a race's best time (the event values n, high, and n + 1, low: frames) under n2 frames
+    K_BEST,        // Galaxy 2: star n of galaxy s has a best time under n2 frames
+    K_RUN,         // a star of galaxy s (n; 0: any) collected in a run that meets rule n2 (ach_on_clear)
+    K_LIVE,        // in a run (in galaxy s; NULL: any) a count reaches n2 (n: L_*)
 };
+enum { L_COINS, L_BITS, L_BONUS_PAIR };
+// What a star's run has to be (K_RUN)
+typedef struct {
+    float max_s;                // under this many seconds (0: any)
+    int max_jumps, max_spins;   // (-1: any)
+    int min_bits, min_coins, min_purple;  // as the star is taken
+    bool no_death, no_hits;
+    uint32_t never;             // power-ups not had (a bit per PlayerMode)
+    int mode_now;               // the power-up he has as he takes it (-1: any)
+    int health_now;             // (0: any)
+    int mode_max, mode_max_n;   // that power-up taken on no more than n times (-1: none)
+    int who;                    // W_*
+} RunRule;
 enum { W_ANY, W_MARIO, W_LUIGI };  // (Galaxy: Mario's and Luigi's stars are kept apart)
 enum { S_TOAD_SHOP, S_LIBRARY };
 
 #define A(id, title, desc, group, points, ra, kind, s, n, n2) {{id, title, desc, group, points, ra}, kind, s, n, n2}
 
 // ================================================================== Super Mario Galaxy
-enum { G1_STORY, G1_POWERS, G1_GALAXIES, G1_LUIGI };
-static const char *const k_groups1[] = {"Story", "Power-ups", "Stars and galaxies", "Luigi", NULL};
+enum { G1_STORY, G1_POWERS, G1_GALAXIES, G1_LUIGI, G1_CHALLENGES };
+static const char *const k_groups1[] = {"Story", "Power-ups", "Stars and galaxies", "Luigi", "Challenges", NULL};
 #define C1(id, t, d, grp, p, ra, k, s, n, n2) A(id, t, d, G1_##grp, p, ra, k, s, n, n2)
 static const Ach k_smg1[] = {
     // The story: the Grand Stars, as Mario
@@ -126,11 +144,75 @@ static const Ach k_smg1[] = {
     C1("full_power_luigi", "Every Dome Aglow Again", "Power the whole Comet Observatory back up, as Luigi.", LUIGI, 10, 557411, K_FLAG, NULL, 172, W_LUIGI),
     C1("universe_luigi", "Green Hero", "Beat Bowser at the center of the universe, as Luigi.", LUIGI, 10, 558143, K_STAR, "KoopaBattleVs3Galaxy", 1, W_LUIGI),
     C1("luigi_120", "Sky Full of Stars", "Take 120 stars as Luigi.", LUIGI, 10, 557944, K_STARS, NULL, 120, W_LUIGI),
+    C1("surf_101", "Hang Ten", "Ride the course in Surfing 101 (Loopdeeloop Galaxy) in under a minute.", CHALLENGES, 10, 574560, K_RACE, NULL, 6, 3600),
+    C1("surf_wave", "Big Wave Rider", "Ride The Galaxy's Greatest Wave (Loopdeeswoop Galaxy) in under a minute.", CHALLENGES, 10, 580878, K_RACE, NULL, 8, 3600),
+    C1("boo_race", "Ghost Outrun", "Win A Very Spooky Sprint in Ghostly Galaxy in under a minute.", CHALLENGES, 10, 574892, K_RACE, NULL, 2, 3600),
+    C1("boo_race_2", "Bone Dry Dash", "Win Racing the Spooky Speedster in Boo's Boneyard Galaxy in under 45 seconds.", CHALLENGES, 10, 578550, K_RACE, NULL, 4, 2700),
+    C1("penguin_race", "Flipper Speed", "Win Faster than a Speeding Penguin in Sea Slide Galaxy in under 1:15.", CHALLENGES, 10, 577317, K_RACE, NULL, 0, 4500),
+    C1("dino_speed", "Extinct in Record Time", "Take the Dino Piranha Speed Run star in Good Egg Galaxy in under 2 minutes.", CHALLENGES, 5, 576048, K_RUN, "EggStarGalaxy", 4, 0),
+    C1("omelet", "Fast Food", "Take the Purple Coin Omelet star in Good Egg Galaxy in under 1:30.", CHALLENGES, 10, 574407, K_RUN, "EggStarGalaxy", 5, 1),
+    C1("pull_star_speed", "Pulled Along", "Take the Pull Star Path Speed Run star in Space Junk Galaxy in under 2:20.", CHALLENGES, 10, 568924, K_RUN, "StarDustGalaxy", 4, 2),
+    C1("spacewalk", "Quick Spacewalk", "Take the Purple Coin Spacewalk star in Space Junk Galaxy in under a minute.", CHALLENGES, 10, 578124, K_RUN, "StarDustGalaxy", 5, 3),
+    C1("sticky", "Unstuck", "Take the star of A Very Sticky Situation in Sling Pod Galaxy in under 50 seconds.", CHALLENGES, 10, 580654, K_RUN, "CocoonExGalaxy", 1, 4),
+    C1("swim_test", "Passed with Honors", "Take the star of Passing the Swim Test in Beach Bowl Galaxy in under a minute.", CHALLENGES, 10, 578993, K_RUN, "HeavenlyBeachGalaxy", 2, 5),
+    C1("mansion_fast", "Mansion Dash", "Take the Matter Splatter Mansion star in Ghostly Galaxy in under a minute.", CHALLENGES, 10, 579086, K_RUN, "PhantomGalaxy", 6, 6),
+    C1("sandblast", "Sand Sprinter", "Take the Sandblast Speed Run star in Dusty Dune Galaxy in under 3 minutes.", CHALLENGES, 10, 575756, K_RUN, "SandClockGalaxy", 4, 7),
+    C1("woods_purple", "Through the Woods", "Take the Purple Coins in the Woods star in Gold Leaf Galaxy in under 2:30.", CHALLENGES, 10, 580454, K_RUN, "ReverseKingdomGalaxy", 5, 8),
+    C1("topman_speed", "Topped Off", "Take the Topman Tribe Speed Run star in Dreadnought Galaxy in under 2:30.", CHALLENGES, 10, 580455, K_RUN, "CannonFleetGalaxy", 4, 9),
+    C1("luigi_purple_fast", "Toy Box Sprint", "Take the Luigi's Purple Coins star in Toy Time Galaxy in under 2 minutes.", CHALLENGES, 10, 579914, K_RUN, "FactoryGalaxy", 5, 10),
+    C1("clouds_fast", "Hole in One", "Take the star of Rolling in the Clouds in Rolling Green Galaxy in under 40 seconds.", CHALLENGES, 10, 574734, K_RUN, "TamakoroExLv1Galaxy", 1, 11),
+    C1("clouds_bits", "Rolling in Riches", "Take the star of Rolling in the Clouds in Rolling Green Galaxy with 125 or more Star Bits and no life lost.", CHALLENGES, 5, 580849, K_RUN, "TamakoroExLv1Galaxy", 1, 12),
+    C1("mansion_bits", "Bits of the Mansion", "Take the Matter Splatter Mansion star in Ghostly Galaxy with 80 or more Star Bits.", CHALLENGES, 10, 574979, K_RUN, "PhantomGalaxy", 6, 13),
+    C1("sticky_wall_bits", "Sweet Haul", "Take the star of Scaling the Sticky Wall in Honeyclimb Galaxy with 250 or more Star Bits and no life lost.", CHALLENGES, 10, 577038, K_RUN, "HoneyBeeExGalaxy", 1, 14),
+    C1("gizmo_coins", "Geared for Coins", "Take the star of Gizmos, Gears, and Gadgets in Rolling Gizmo Galaxy with 100 or more coins.", CHALLENGES, 10, 582642, K_RUN, "TamakoroExLv2Galaxy", 1, 15),
+    C1("cube_purple", "Cube Collector", "Take the Purple Coins on the Puzzle Cube star in Gusty Garden Galaxy with 125 or more purple coins.", CHALLENGES, 10, 580453, K_RUN, "CosmosGardenGalaxy", 5, 16),
+    C1("luigi_purple_all", "Every Purple Coin", "Take the Luigi's Purple Coins star in Toy Time Galaxy with all 150 purple coins.", CHALLENGES, 50, 571326, K_RUN, "FactoryGalaxy", 5, 17),
+    C1("snack_bee", "Taste Tester", "Take the star of Choosing a Favorite Snack in Sand Spiral Galaxy as Bee Mario.", CHALLENGES, 5, 580456, K_RUN, "TransformationExGalaxy", 1, 18),
+    C1("mecha_no_spring", "No Springs Attached", "Beat Heavy Metal Mecha-Bowser in Toy Time Galaxy as Mario without a Spring Mushroom and with no life lost.", CHALLENGES, 10, 579838, K_RUN, "FactoryGalaxy", 1, 19),
+    C1("cake_lane_luigi", "Born to Bounce", "Take the star of Bouncing Down Cake Lane in Toy Time Galaxy as Luigi without a Spring Mushroom.", CHALLENGES, 10, 577320, K_RUN, "FactoryGalaxy", 3, 20),
+    C1("brrr_ice", "Thin Ice", "Take the star of The Frozen Peak of Baron Brrr in Freezeflame Galaxy becoming Ice Mario no more than twice, with no life lost.", CHALLENGES, 10, 575745, K_RUN, "IceVolcanoGalaxy", 1, 21),
+    C1("core_fire", "Low Heat", "Take the star of Freezeflame's Blistering Core in Freezeflame Galaxy becoming Fire Mario no more than twice.", CHALLENGES, 5, 582641, K_RUN, "IceVolcanoGalaxy", 2, 22),
+    C1("rain_bee", "Rain or Shine", "Take the star of When It Rains, It Pours in Gold Leaf Galaxy as Bee Mario, never losing the bee suit.", CHALLENGES, 5, 580588, K_RUN, "ReverseKingdomGalaxy", 3, 23),
+    C1("bugaboom_bee", "Stinger Kept", "Beat Big Bad Bugaboom in Honeyhive Galaxy as Bee Mario, never losing the bee suit.", CHALLENGES, 5, 577066, K_RUN, "HoneyBeeKingdomGalaxy", 3, 24),
+    C1("satellite_ground", "Feet on the Ground", "Take the star of Shrinking Satellite in Hurry-Scurry Galaxy without jumping.", CHALLENGES, 5, 575154, K_RUN, "BreakDownPlanetGalaxy", 1, 25),
+    C1("flipswitch_ground", "Walk It Off", "Take the star of Painting the Planet Yellow in Flipswitch Galaxy without jumping.", CHALLENGES, 5, 581170, K_RUN, "FlipPanelExGalaxy", 1, 26),
+    C1("fiery_dino", "Not a Scratch", "Beat Fiery Dino Piranha in Melty Molten Galaxy without a hit.", CHALLENGES, 10, 580460, K_RUN, "HellProminenceGalaxy", 3, 27),
+    C1("star_bit_1up", "Bits Add Up", "Collect 50 Star Bits in one galaxy run: a life from them.", CHALLENGES, 2, 569612, K_LIVE, NULL, L_BITS, 50),
+};
+static const RunRule k_rules1[] = {
+    {120, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // dino_speed
+    {90, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // omelet
+    {140, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // pull_star_speed
+    {60, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // spacewalk
+    {50, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // sticky
+    {60, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // swim_test
+    {60, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // mansion_fast
+    {180, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // sandblast
+    {150, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // woods_purple
+    {150, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // topman_speed
+    {120, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // luigi_purple_fast
+    {40, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // clouds_fast
+    {0, -1, -1, 125, 0, 0, 1, 0, 0x0, -1, 0, -1, 0, W_ANY},  // clouds_bits
+    {0, -1, -1, 80, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // mansion_bits
+    {0, -1, -1, 250, 0, 0, 1, 0, 0x0, -1, 0, -1, 0, W_ANY},  // sticky_wall_bits
+    {0, -1, -1, 0, 100, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // gizmo_coins
+    {0, -1, -1, 0, 0, 125, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // cube_purple
+    {0, -1, -1, 0, 0, 150, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // luigi_purple_all
+    {0, -1, -1, 0, 0, 0, 0, 0, 0x0, 4, 0, -1, 0, W_ANY},  // snack_bee
+    {0, -1, -1, 0, 0, 0, 1, 0, 0x20, -1, 0, -1, 0, W_MARIO},  // mecha_no_spring
+    {0, -1, -1, 0, 0, 0, 0, 0, 0x20, -1, 0, -1, 0, W_LUIGI},  // cake_lane_luigi
+    {0, -1, -1, 0, 0, 0, 1, 0, 0x0, -1, 0, 3, 2, W_ANY},  // brrr_ice
+    {0, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, 2, 2, W_ANY},  // core_fire
+    {0, -1, -1, 0, 0, 0, 0, 0, 0x0, 4, 0, 4, 1, W_ANY},  // rain_bee
+    {0, -1, -1, 0, 0, 0, 0, 0, 0x0, 4, 0, 4, 1, W_ANY},  // bugaboom_bee
+    {0, 0, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // satellite_ground
+    {0, 0, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // flipswitch_ground
+    {0, -1, -1, 0, 0, 0, 0, 1, 0x0, -1, 0, -1, 0, W_ANY},  // fiery_dino
 };
 
 // ================================================================== Super Mario Galaxy 2
-enum { G2_STORY, G2_STARS, G2_WORLDS, G2_SPEED, G2_MORE };
-static const char *const k_groups2[] = {"Story", "Stars and medals", "Worlds", "Speedruns", "On the Starship", NULL};
+enum { G2_STORY, G2_STARS, G2_WORLDS, G2_SPEED, G2_MORE, G2_CHALLENGES };
+static const char *const k_groups2[] = {"Story", "Stars and medals", "Worlds", "Speedruns", "Records", "Challenges", NULL};
 #define C2(id, t, d, grp, p, ra, k, s, n, n2) A(id, t, d, G2_##grp, p, ra, k, s, n, n2)
 static const Ach k_smg2[] = {
     C2("star_1", "First Light", "Collect a Power Star.", STORY, 1, 560828, K_STARS, NULL, 1, 0),
@@ -183,6 +265,51 @@ static const Ach k_smg2[] = {
     C2("chimp_score", "High Scorer", "Score 13,000 or more in the Chimp's Score Challenge in Honeyhop Galaxy.", MORE, 10, 562741, K_SCORE, NULL, 6, 13000),
     C2("chimp_coin", "Coin Diver", "Score 15,000 or more in the Chimp's Coin Challenge in Slimy Spring Galaxy.", MORE, 10, 562760, K_SCORE, NULL, 8, 15000),
     C2("chimp_skate", "Figure Eights", "Score 750 or more in the Chimp's Skating Challenge in Freezy Flake Galaxy.", MORE, 10, 562066, K_SCORE, NULL, 14, 750),
+    C2("dig_fast", "Dig Deep, Dig Fast", "Take the Silver Stars Down Deep star in Spin-Dig Galaxy in under 2 minutes.", CHALLENGES, 10, 562036, K_BEST, "DigMineGalaxy", 2, 7200),
+    C2("twin_falls_fast", "Up the Falls", "Take the Twin Falls Hideaway star in Cosmic Cove Galaxy in under 1:20.", CHALLENGES, 5, 562052, K_BEST, "StarCreekGalaxy", 1, 4800),
+    C2("weird_side_fast", "Upside Sprint", "Take the star of A Walk on the Weird Side in Upside Dizzy Galaxy in under 1:15.", CHALLENGES, 10, 562747, K_BEST, "ChaosGravityGalaxy", 1, 4500),
+    C2("ledge_hammer_fast", "Hammer Time", "Take the star of The Ledge Hammer Trap in Clockwork Ruins Galaxy in under 40 seconds.", CHALLENGES, 5, 562756, K_BEST, "AncientExcavationGalaxy", 3, 2400),
+    C2("clones_fast", "One Step Ahead", "Take the Cosmic Clone Wall Jumpers star in Flip-Out Galaxy in under 1:45.", CHALLENGES, 10, 562773, K_BEST, "SwitchMoveBlockGalaxy", 2, 6300),
+    C2("shake_fast", "Steady Hands", "Take the star of Think Before You Shake in Flip-Swap Galaxy in under a minute, without spinning.", CHALLENGES, 5, 562043, K_RUN, "RedBlueExGalaxy", 1, 0),
+    C2("falls_coins", "Falls Fortune", "Take the Hightail Falls Speed Run star with 53 or more coins.", CHALLENGES, 10, 562050, K_RUN, "BigWaterFallGalaxy", 2, 1),
+    C2("fluzzard_bits", "Flight Snacks", "Take the star of Fluzzard's First Flight in Wild Glide Galaxy with 60 or more Star Bits and no life lost.", CHALLENGES, 5, 562053, K_RUN, "JungleGliderGalaxy", 1, 2),
+    C2("lava_lair_coins", "Lair Loot", "Take the Lava Lair Speed Run star in Bowser's Lava Lair with 14 or more coins.", CHALLENGES, 10, 562058, K_RUN, "VsKoopaLv1Galaxy", 2, 3),
+    C2("corridor_ground", "Tiptoe", "Take the star of Sneaking Down the Creepy Corridor in Haunty Halls Galaxy without jumping.", CHALLENGES, 10, 562065, K_RUN, "GhostConveyorGalaxy", 2, 4),
+    C2("masterpiece_coins", "Rolling in Coins", "Take the Masterpiece Speed Run star in Rolling Masterpiece Galaxy with 31 or more coins.", CHALLENGES, 25, 562067, K_RUN, "TamakoroPlanetGalaxy", 2, 5),
+    C2("beep_jumps", "On the Beat", "Take the star of Step to the Beep in Beat Block Galaxy jumping no more than twice.", CHALLENGES, 5, 562373, K_RUN, "TimerSwitchingPlatformGalaxy", 1, 6),
+    C2("wigglers_coins", "Wiggle Room", "Take the Big Wigglers Speed Run star in Supermassive Galaxy with 30 or more coins.", CHALLENGES, 5, 562735, K_RUN, "BigGalaxy", 2, 7),
+    C2("chompworks_no_spring", "Springless", "Take the star of Spring into the Chompworks in Chompworks Galaxy without a Spring Mushroom.", CHALLENGES, 10, 562739, K_RUN, "WanwanFactoryGalaxy", 2, 8),
+    C2("swamp_jumps", "Swamp Stroll", "Take the star of The Star in the Sinking Swamp in Boo Moon Galaxy jumping no more than once.", CHALLENGES, 5, 562746, K_RUN, "TeresaLabyrinthGalaxy", 3, 9),
+    C2("feathers_full", "Smooth Landing", "Take the Fastest Feathers in the Galaxy star in Fleet Glide Galaxy with 6 health.", CHALLENGES, 3, 562748, K_RUN, "ChallengeGliderGalaxy", 2, 10),
+    C2("rolling_lane_bits", "Rolling Haul", "Take the star of A Stroll Down Rolling Lane in Melty Monster Galaxy with 150 or more Star Bits and no life lost.", CHALLENGES, 10, 562755, K_RUN, "TwisterTowerGalaxy", 2, 11),
+    C2("battle_belt_no_fire", "Cold Belt", "Take any star in Battle Belt Galaxy without a Fire Flower.", CHALLENGES, 3, 562758, K_RUN, "MagicGalaxy", 0, 12),
+    C2("octo_coins", "Octo Pocket", "Take the Dark Octo-Army Romp star in Flash Black Galaxy with 32 or more coins.", CHALLENGES, 10, 562759, K_RUN, "MemoryRoadGalaxy", 2, 13),
+    C2("mario_squared_jumps", "One Hop", "Take the star of Make Mario a Star in Mario Squared Galaxy jumping no more than once.", CHALLENGES, 5, 562762, K_RUN, "MarioOnMarioGalaxy", 1, 14),
+    C2("twisty_bits", "Turning Bits", "Take the star of Turning Turning Double Time in Twisty Trials Galaxy with 122 or more Star Bits and no life lost.", CHALLENGES, 5, 562764, K_RUN, "SecretAthleticGalaxy", 2, 15),
+    C2("throwback_no_hits", "Untouched", "Take the Throwback Throwdown star in Boss Blitz Galaxy without a hit.", CHALLENGES, 10, 562767, K_RUN, "KingOfKingsGalaxy", 1, 16),
+    C2("rightside_coins", "Upside Riches", "Collect 130 or more coins in one run in Rightside Down Galaxy.", CHALLENGES, 10, 562044, K_LIVE, "AbekobeGalaxy", L_COINS, 130),
+    C2("starshine_coins", "Beach Budget", "Collect 112 or more coins in one run in Starshine Beach Galaxy.", CHALLENGES, 10, 562738, K_LIVE, "TropicalResortGalaxy", L_COINS, 112),
+    C2("gauntlet_coins", "Gauntlet Gold", "Collect 48 or more coins in one run in Bowser's Gravity Gauntlet.", CHALLENGES, 5, 562742, K_LIVE, "VsKoopaGravityGalaxy", L_COINS, 48),
+    C2("bonus_pair", "Double Up", "Earn a life from 100 Star Bits and another from 100 coins in the same run.", CHALLENGES, 5, 561562, K_LIVE, NULL, L_BONUS_PAIR, 100),
+};
+static const RunRule k_rules2[] = {
+    {60, -1, 0, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // shake_fast
+    {0, -1, -1, 0, 53, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // falls_coins
+    {0, -1, -1, 60, 0, 0, 1, 0, 0x0, -1, 0, -1, 0, W_ANY},  // fluzzard_bits
+    {0, -1, -1, 0, 14, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // lava_lair_coins
+    {0, 0, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // corridor_ground
+    {0, -1, -1, 0, 31, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // masterpiece_coins
+    {0, 2, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // beep_jumps
+    {0, -1, -1, 0, 30, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // wigglers_coins
+    {0, -1, -1, 0, 0, 0, 0, 0, 0x20, -1, 0, -1, 0, W_ANY},  // chompworks_no_spring
+    {0, 1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // swamp_jumps
+    {0, -1, -1, 0, 0, 0, 0, 0, 0x0, -1, 6, -1, 0, W_ANY},  // feathers_full
+    {0, -1, -1, 150, 0, 0, 1, 0, 0x0, -1, 0, -1, 0, W_ANY},  // rolling_lane_bits
+    {0, -1, -1, 0, 0, 0, 0, 0, 0x4, -1, 0, -1, 0, W_ANY},  // battle_belt_no_fire
+    {0, -1, -1, 0, 32, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // octo_coins
+    {0, 1, -1, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // mario_squared_jumps
+    {0, -1, -1, 122, 0, 0, 1, 0, 0x0, -1, 0, -1, 0, W_ANY},  // twisty_bits
+    {0, -1, -1, 0, 0, 0, 0, 1, 0x0, -1, 0, -1, 0, W_ANY},  // throwback_no_hits
 };
 
 // Galaxy 2's galaxies: which world, its green stars (its others are Power Stars), its Comet Medal's place in the order
@@ -303,11 +430,49 @@ bool ach_list_met(int g, const Ach *a, int *have, int *need) {
     case K_PLAY16: return gx_play_u16((unsigned)a->n) >= a->n2;
     case K_MODE: return gx_mode() == a->n;
     case K_MAX_HEALTH: return gx_max_health() >= a->n;
+    case K_RACE: {
+        const int t = gx_value(a->n) << 16 | gx_value(a->n + 1);
+        return t > 0 && t < a->n2;
+    }
+    case K_BEST: {
+        const uint32_t t = gx_best_time(a->s, a->n);
+        return t > 0 && t < (uint32_t)a->n2;
+    }
+    case K_RUN: return false;  // (ach_on_clear)
+    case K_LIVE: {
+        const GxRun *r = gx_run();
+        if (!r || (a->s && strcmp(a->s, r->stage))) return false;
+        if (a->n == L_BONUS_PAIR) return r->most_coins >= 100 && r->most_bits >= 100;
+        *have = a->n == L_COINS ? r->most_coins : r->most_bits, *need = a->n2;
+        return *have >= *need;
+    }
     case K_SPECIAL:
         if (g == 0 && a->n == S_TOAD_SHOP) return (gx_stars("HoneyBeeKingdomGalaxy") & 1) && g1_total() >= 7;
         if (g == 0 && a->n == S_LIBRARY) return gx_value(10) == 0 && (gx_stars("KoopaBattleVs1Galaxy") & 1);
         if (g == 1 && a->n == 2) return (gx_stars("DimensionBigCastleGalaxy") & 1) && (gx_galaxy_flags("DimensionBigCastleGalaxy") & 1);
         return false;
     default: return false;
+    }
+}
+
+// A star collected (runtime/hle/galaxy.c): the run challenges it meets are earned
+static bool rule_met(const RunRule *r, const GxClear *c) {
+    if (r->max_s > 0 && c->frames >= (uint32_t)(r->max_s * 60)) return false;
+    if ((r->max_jumps >= 0 && c->jumps > r->max_jumps) || (r->max_spins >= 0 && c->spins > r->max_spins)) return false;
+    if (c->bits < r->min_bits || c->coins < r->min_coins || c->purple < r->min_purple) return false;
+    if ((r->no_death && c->deaths) || (r->no_hits && c->hits) || (c->modes & r->never)) return false;
+    if ((r->mode_now >= 0 && c->mode != r->mode_now) || (r->health_now && c->health != r->health_now)) return false;
+    if (r->mode_max >= 0 && c->entered[r->mode_max] > r->mode_max_n) return false;
+    return whose(r->who);
+}
+void ach_on_clear(const GxClear *c) {
+    int g = ach_game_now(), n;
+    const Ach *l = ach_list(g, &n);
+    for (int i = 0; i < n; i++) {
+        const Ach *a = &l[i];
+        if (a->kind != K_RUN || strcmp(a->s, c->galaxy) || (a->n && a->n != c->star)) continue;
+        const RunRule *r = g ? &k_rules2[a->n2] : &k_rules1[a->n2];
+        if (rule_met(r, c)) ach_award(g, i, "a star's run");
+        else LOG("[achievement] %s: not this time\n", a->info.id);
     }
 }
