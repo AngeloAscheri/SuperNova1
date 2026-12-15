@@ -232,6 +232,27 @@ void galaxy_track(void) {
         LOG("[achievement] a run: %s, star %d\n", stage, n);
     }
     R.frames++;
+    {   // (test: LARECOMP_ACH_PROBE, ach_probe.c)
+        void ach_probe(uint32_t frame, const uint64_t *roots, int nroots);
+        const Layout *l = L();
+        const uint64_t sys = at(l->system), ctl = at(sys + 0x48), scene = at(ctl + l->scene_off);
+        const uint64_t roots[] = {sys, ctl, scene, at(scene + 0x20), run_record(), gx_mario()};
+        ach_probe(R.frames, roots, 6);
+    }
+    {   // (test) LARECOMP_ACH_FLOATS=<offset>:<count>: Mario's floats there, every second of a run
+        static int off = -2, cnt;
+        if (off == -2) {
+            const char *e = getenv("LARECOMP_ACH_FLOATS");
+            if (!e || sscanf(e, "%i:%i", &off, &cnt) != 2) off = -1;
+        }
+        const uint64_t m = gx_mario();
+        if (off >= 0 && m && R.frames % 60 == 0) {
+            char line[1200];
+            int k = 0;
+            for (int i = 0; i < cnt && k < 1150; i++) k += snprintf(line + k, sizeof line - (size_t)k, " %x:%.1f", off + i * 4, *(const float *)(uintptr_t)(m + (uint64_t)(off + i * 4)));
+            LOG("[ach-floats] %u%s\n", R.frames, line);
+        }
+    }
     R.jumps = (int)(buttons(0, 1) - R.jump0), R.spins = (int)(buttons(2, 3) - R.spin0), R.crouches = (int)(input_presses(8) - R.crouch0);
     find_save();
     R.deaths = misses() - R.miss0;

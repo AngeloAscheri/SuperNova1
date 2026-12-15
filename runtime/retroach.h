@@ -41,6 +41,7 @@ void ra_earned(void);                                    // (runtime/hle/achieve
 // The set's own name and description for one of ours (game g's i, runtime/achievements.h), while logged in and once
 // the set's known (from the server, kept in cache/): false - show ours
 bool ra_names(int g, int i, char *title, size_t tcap, char *desc, size_t dcap);
+char *ra_definition(uint32_t id);  // a set's achievement's conditions as the server wrote them (malloc'd; NULL: not known)
 
 // Logging in from a phone (runtime/ra_phone.c): a QR code that opens a login page this computer serves on its local
 // network while the page shows the code

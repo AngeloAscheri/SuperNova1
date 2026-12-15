@@ -158,6 +158,7 @@ void achievements_frame(void) {
     }
     double now = (double)plat_now_ns() / 1e9;
     galaxy_track();  // (every frame: the run's own counts, for the challenges)
+    ach_ra_frame();  // (every frame: the ones run as the set writes them)
     if (now < g_next_look) return;
     g_next_look = now + 0.5;
     int g = ach_game_now(), n;
@@ -174,6 +175,7 @@ void achievements_frame(void) {
     bool base = !g_base_ok || !g_was_on || file != g_file_id;
     g_was_on = true;
     if (file != g_file_id && g_base_ok) LOG("[achievement] another file: what it holds is the starting point\n");
+    if (file != g_file_id) ach_ra_reset();
     g_file_id = file;
     static int list_log = -1;  // (test) LARECOMP_ACH_LIST=1: every achievement's state, at each new starting point
     if (list_log < 0) list_log = getenv("LARECOMP_ACH_LIST") != NULL;
