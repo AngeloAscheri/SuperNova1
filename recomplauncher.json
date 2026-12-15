@@ -17,7 +17,7 @@
   ],
   "prepare": {
     "program": [
-      "nova.exe",
+      "novarecomp.exe",
       "Nova.AppImage"
     ],
     "args": [
@@ -32,7 +32,7 @@
   },
   "start": {
     "program": [
-      "nova.exe",
+      "novarecomp.exe",
       "Nova.AppImage"
     ],
     "args": []
@@ -44,7 +44,7 @@
       "file": [
         {
           "path": "{install}/user/nova.ini",
-          "if": "{install}/nova.exe"
+          "if": "{install}/novarecomp.exe"
         },
         {
           "path": "{local}/nova/user/nova.ini"

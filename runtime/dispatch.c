@@ -236,7 +236,7 @@ static void crash_why_line(void) {
     if (*why) fprintf(stderr, "[crash] Nova stopped because of: %s\n", why);
 }
 
-// host_sym, our own program's code too: "nova" + offset, as in the backtrace
+// host_sym, our own program's code too: "novarecomp" + offset (the program on Windows), as in the backtrace
 static const char *crash_place(uint64_t pc, uint64_t *offset) {
     const char *s = host_sym(pc, offset);
 #ifdef _WIN32
@@ -244,7 +244,7 @@ static const char *crash_place(uint64_t pc, uint64_t *offset) {
     uint64_t base = (uint64_t)(uintptr_t)&__ImageBase;
     if (!s && pc >= base && pc - base < 0x10000000) {
         *offset = pc - base;
-        s = "nova";
+        s = "novarecomp";
     }
 #endif
     return s;

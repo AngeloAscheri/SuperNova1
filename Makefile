@@ -146,7 +146,7 @@ GAMELIB  := $(foreach g,$(GAMES),$(if $(wildcard $(GEN)/$g/*.c),$(B)/$g/novagame
 GAMELIB_LDFLAGS := -shared -fuse-ld=lld  # (the runtime functions it calls: the app's own, -rdynamic)
 GAMELIB_SHARED := -shared
 else
-EXE      := $(B)/nova.exe
+EXE      := $(B)/novarecomp.exe
 DEPINC   := $(if $(DEPS),-I$(DEPS)/include)
 OSFLAGS  := -D_FILE_OFFSET_BITS=64 -D_POSIX_THREAD_SAFE_FUNCTIONS -D_CRT_RAND_S -DWIN32_LEAN_AND_MEAN -DNOMINMAX
 GENARCH  ?= -march=x86-64-v3  # AVX2 + FMA for the lifted FP/SIMD code (simd.h); x86-64-v2 at setup without them
@@ -163,8 +163,8 @@ IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
 UIFLAGS  := -x c++ $(OSFLAGS)  # the .mm UI sources are plain C++
 GAMELIB  := $(foreach g,$(GAMES),$(if $(wildcard $(GEN)/$g/*.c),$(B)/$g/novagame.dll))
 # the runtime functions it calls: exported by the .exe, linked through its import library
-LDFLAGS  += -Wl,--export-all-symbols -Wl,--out-implib,$(B)/nova.dll.a
-GAMELIB_LDFLAGS := -shared -fuse-ld=lld $(B)/nova.dll.a
+LDFLAGS  += -Wl,--export-all-symbols -Wl,--out-implib,$(B)/novarecomp.dll.a
+GAMELIB_LDFLAGS := -shared -fuse-ld=lld $(B)/novarecomp.dll.a
 GAMELIB_SHARED := -shared  # (+ the import library: runtime/gamebuild.c)
 endif
 
@@ -180,9 +180,9 @@ ifneq ($(WINDOWFLAG),)
 # (another guest window: libraries for different windows get different ids)
 GENFLAGS += $(WINDOWFLAG)
 endif
-# ("nova": the program's name, which Windows' game code library loads it by: renamed from novarecomp on 2026-12-15, so a
-# copy's game code built for the old name is built again)
-GAMELIB_ID := $(shell (cat $(GAMELIB_SRCS); echo '$(GENFLAGS) nova') | (shasum -a 256 2>/dev/null || sha256sum) | cut -c1-16)
+# ("novarecomp.exe": the program's name on Windows, which its game code library loads it by - nova.exe for a day
+# (2026-12-15), so a copy's game code built for that name is built again)
+GAMELIB_ID := $(shell (cat $(GAMELIB_SRCS); echo '$(GENFLAGS) novarecomp.exe') | (shasum -a 256 2>/dev/null || sha256sum) | cut -c1-16)
 
 RT_OBJ   := $(patsubst runtime/%.c,$(B)/rt/%.o,$(RT_SRC))
 RTFLAGS  := -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Iruntime/vk $(DEPINC) $(OSFLAGS) $(WINDOWFLAG)
@@ -305,8 +305,8 @@ dmg: app
 # The zip's exe is stripped (strip -s: no DWARF or COFF symbol table - 12 MB down to 3 MB, and no data appended after
 # its sections, which virus scanners' heuristics flag as an "overlay"); code, data, exports and relocations stay
 # byte for byte, so the game code's import library and a crash log's nova+<offset> still match. The unstripped
-# exe is kept as build/symbols/nova-<version>-windows.exe to read those offsets with:
-# addr2line -fpe build/symbols/nova-<version>-windows.exe 0x<0x140000000 + offset>
+# exe is kept as build/symbols/novarecomp-<version>-windows.exe to read those offsets with:
+# addr2line -fpe build/symbols/novarecomp-<version>-windows.exe 0x<0x140000000 + offset>
 # Needs: Windows 10+ x64, a Vulkan 1.1 driver or newer (runtime/vk/device.c), an SSE4.2 CPU (checked at startup; GENARCH x86-64-v3, built as
 # x86-64-v2 on the player's PC without AVX2: runtime/gamebuild.c gamebuild_x86_level).
 DIST     := build/dist/Nova
@@ -317,12 +317,12 @@ dist:
 	@[ -f build/deps-win/lib/libavcodec.dll.a ] || { echo "make deps-windows first (LGPL FFmpeg)"; exit 1; }
 	@[ -d build/helper/novagen ] || { echo "make gen-helper first (the game code generator)"; exit 1; }
 	@[ -x build/zig/zig.exe ] || { echo "tools/fetch_zig.sh first (the compiler)"; exit 1; }
-	$(MAKE) B=$(WIN_B) DEPS=$(CURDIR)/build/deps-win RELEASE=1 $(WIN_B)/nova.exe
-	! nm $(WIN_B)/nova.exe | grep ' f_70' >/dev/null  # (no game code inside)
+	$(MAKE) B=$(WIN_B) DEPS=$(CURDIR)/build/deps-win RELEASE=1 $(WIN_B)/novarecomp.exe
+	! nm $(WIN_B)/novarecomp.exe | grep ' f_70' >/dev/null  # (no game code inside)
 	rm -rf build/dist && mkdir -p "$(DIST)/gamelib-src"
-	strip -s -o "$(DIST)/nova.exe" $(WIN_B)/nova.exe  # (no debug info or symbols: see above)
-	mkdir -p build/symbols && cp $(WIN_B)/nova.exe build/symbols/nova-$(VERSION)-windows.exe
-	cp $(WIN_B)/nova.dll.a "$(DIST)/"
+	strip -s -o "$(DIST)/novarecomp.exe" $(WIN_B)/novarecomp.exe  # (no debug info or symbols: see above)
+	mkdir -p build/symbols && cp $(WIN_B)/novarecomp.exe build/symbols/novarecomp-$(VERSION)-windows.exe
+	cp $(WIN_B)/novarecomp.dll.a "$(DIST)/"
 	tools/zig_slim.sh $(strip $(filter-out -Iruntime,$(GENFLAGS)))  # (zig with its runtime built ahead of time)
 	cp -R build/helper/novagen "$(DIST)/"
 	cp -R build/zig-slim "$(DIST)/zig"
@@ -332,7 +332,7 @@ dist:
 	cp third_party/fonts/Baloo2/OFL.txt "$(DIST)/Baloo2-OFL.txt"
 	cp recomplauncher.json "$(DIST)/"  # (the launcher's profile: setup, settings, saves)
 	cp README.md LICENSE "$(DIST)/"  # (licenses and source links of the bundled components: README "License")
-	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/nova.exe | awk '(/ucrt64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | sort -u | \
+	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/novarecomp.exe | awk '(/ucrt64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | sort -u | \
 	    xargs -I{} cp -u {} "$(DIST)/"
 	! ls "$(DIST)" | grep -iE 'x264|x265|xvid|postproc'  # (no GPL codec libraries in the release)
 	cd build/dist && if command -v zip >/dev/null; then zip -qr "Nova-$(VERSION)-windows.zip" "Nova"; \
