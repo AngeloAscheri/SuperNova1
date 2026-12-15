@@ -190,6 +190,8 @@ static bool playable(const char *stage) {
     for (size_t i = 0; i < sizeof hubs / sizeof *hubs; i++) if (!strcmp(stage, hubs[i])) return false;
     return true;
 }
+static uint64_t run_record(void);
+uint64_t gx_run_record(void) { return run_record(); }  // (ach_wii.c: Galaxy 2's PlayResultInStageHolder)
 static uint64_t run_record(void) {  // (Galaxy: GameDataTemporaryInGalaxy; Galaxy 2: its counterpart, further down)
     const uint64_t d = at(at(L()->system) + 0x18);
     return ach_game_now() ? at(at(at(at(d) + 0x20) + 0x30) + 0x20) : at(d);
@@ -214,6 +216,22 @@ void galaxy_track(void) {
     char scene[33], stage[33];
     int n;
     if (!game_where(scene, stage, &n) || strcmp(scene, "Game")) return;
+    if (getenv("LARECOMP_ACH_RUNREC")) {  // (test) the run record's words 0x40..0x84 every second, in any stage
+        static uint32_t f;
+        const uint64_t t = run_record();
+        if (++f % 60 == 0 && t) {
+            char line[600];
+            int k = 0;
+            for (uint32_t o = 0x40; o < 0x90; o += 4) k += snprintf(line + k, sizeof line - (size_t)k, " %x:%d", o, (int)w(t + o));
+            LOG("[ach-runrec] %s %u%s\n", stage, f, line);
+            if (ach_game_now()) {  // (Galaxy 2: the game scene's nerve, and the stage-clear demo's two, main+0xa16a80 / +0xa16a88)
+                const uint64_t scene = at(at(at(L()->system) + 0x48) + 0x148), spine = at(scene + 8);
+                LOG("[ach-runrec] scene %#llx spine %#llx nerve %#llx next %#llx; demo nerves %#llx %#llx\n", (unsigned long long)scene,
+                    (unsigned long long)spine, (unsigned long long)q(spine + 8), (unsigned long long)q(spine + 0x10),
+                    (unsigned long long)q(MAIN_BASE + 0xa16a80), (unsigned long long)q(MAIN_BASE + 0xa16a88));
+            }
+        }
+    }
     if (!playable(stage)) { R.stage[0] = 0; return; }
     static int dbg = -1;  // (test) LARECOMP_RUN_LOG=1: the run's counts every second
     if (dbg < 0) dbg = getenv("LARECOMP_RUN_LOG") != NULL;
@@ -284,6 +302,52 @@ void galaxy_track(void) {
                 for (int i = 0; i < 10; i++) k += snprintf(line + k, sizeof line - (size_t)k, " %08x", w(ra + (uint64_t)i * 4));
                 LOG("[ach-cats] 44's array %#llx:%s\n", (unsigned long long)ra, line);
             }
+        }
+    }
+    {   // (test) LARECOMP_ACH_WATCH=<off>:<len>[,<off>:<len>]: each change of MarioActor's bytes there, with the presses
+        static int ranges = -1, ro[4], rl[4];
+        static uint8_t was[4][256];
+        if (ranges < 0) {
+            ranges = 0;
+            for (const char *e = getenv("LARECOMP_ACH_WATCH"); e && *e && ranges < 4;) {
+                if (sscanf(e, "%i:%i", &ro[ranges], &rl[ranges]) == 2 && rl[ranges] <= 256) ranges++;
+                e = strchr(e, ',');
+                if (e) e++;
+            }
+        }
+        const uint64_t m = gx_mario();
+        for (int r = 0; r < ranges && m; r++)
+            for (int i = 0; i < rl[r]; i++) {
+                const uint8_t v = b(m + (uint64_t)(ro[r] + i));
+                if (v != was[r][i] && R.frames > 2)
+                    LOG("[ach-watch] %u: +%#x %02x -> %02x (jumps %u spins %u crouches %u)\n", R.frames, ro[r] + i, was[r][i], v, buttons(0, 1), buttons(2, 3),
+                        input_presses(8));
+                was[r][i] = v;
+            }
+    }
+    {   // (test) LARECOMP_ACH_CORR=<button>:<until frame>: which of MarioActor's bytes go 0 -> 1 within 4 frames of that
+        // button's presses (input.c numbering: 2/3 spin, 8 crouch), counted up to that frame, then logged
+        static int btn = -2, until;
+        static uint8_t prev[0x6000];
+        static uint16_t rise[0x6000], near[0x6000];
+        static uint32_t last_press = 0, presses0, npress;
+        if (btn == -2 && (!getenv("LARECOMP_ACH_CORR") || sscanf(getenv("LARECOMP_ACH_CORR"), "%i:%i", &btn, &until) != 2)) btn = -1;
+        const uint64_t m = gx_mario();
+        if (btn >= 0 && m && R.frames <= (uint32_t)until) {
+            const uint32_t pr = input_presses(btn);
+            if (R.frames > 2 && pr != presses0) last_press = R.frames, npress++;
+            presses0 = pr;
+            for (int i = 0; i < 0x6000; i++) {
+                const uint8_t v = b(m + (uint64_t)i);
+                if (R.frames > 2 && (getenv("LARECOMP_ACH_CORR_BITS") ? (v & (uint8_t)~prev[i]) != 0 : (prev[i] == 0 && v == 1))) {
+                    rise[i]++;
+                    if (R.frames - last_press <= 4) near[i]++;
+                }
+                prev[i] = v;
+            }
+            if (R.frames == (uint32_t)until)
+                for (int i = 0; i < 0x6000; i++)
+                    if (near[i] >= 2 && near[i] * 2 >= rise[i]) LOG("[ach-corr] +%#x: %u of its %u rises near the %u presses\n", i, near[i], rise[i], npress);
         }
     }
     {   // (test) LARECOMP_ACH_FLOATS=<offset>:<count>: Mario's floats there, every second of a run

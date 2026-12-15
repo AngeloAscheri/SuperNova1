@@ -19,6 +19,7 @@
 #include "../hle.h"
 #include "ach_wii.h"
 #include "galaxy.h"
+#include "game.h"
 #include "../achievements.h"
 
 static bool in_guest(uint64_t a) { return a >= GUEST_LO && a < GUEST_HI - 0x1000; }
@@ -154,6 +155,107 @@ const Kind k1_mref = KIND("(MarioActor's neighbor)", 0x10, f1_mref);
 const Kind k1_mactor = KIND("MarioActor", 0x1000, f1_mactor);
 const Kind k1_mario = KIND("Mario", 0x1000, f1_mario);
 
+// ------------------------------------------------------------------ Galaxy 2
+// (SB4E01; found by reading the Wii game's memory as it ran in Dolphin, private/ra/dolmem.py and wiiobj.py: the
+// objects at the set's addresses named by their vtables through Garigari's symbols, their fields by the Wii code's
+// own accessors.) The set's fixed addresses are in Wii heap blocks that are always at the same place:
+//   0x80A75CAC PlayResultInStageHolder (the stage being played; the Switch's gx_run_record, its fields 8 further on):
+//     +0x48 the star collected (-1: none yet), +0x4C Star Bits, +0x54 coins, +0x5C purple coins, +0x64 the time
+//     (frames; the best time's), +0x70 the lives lost there
+//   0x80A755F8 PlayResultWorldMapHolder +0x14 and 0x80A770A7: the galaxy's number and world on the world map,
+//     answered from the stage being played (the set's own rich presence: world * 256 + number)
+//   0x80A74C50 -> ScenarioSelectLayout, +0x2C the star chosen: answered with the scenario being played
+//   0x80A76730 -> (SaveDataHandleSequence +0xC) the user file: +0x1D70 GameDataPlayerStatus's lives, Star Bits,
+//     coins (the Switch's PLAY chunk +0x10); +0x64 the galaxies' records, sorted by name, each 12-byte star entry's
+//     flags at +8 (bit 0: collected)
+//   0x807D0E1C (JAIStreamMgr) -> ... -> Mario's sound object -> his place -> MarioActor + 0x60C: his position just
+//     before it (-0x48; Galaxy 2's LiveActor keeps it at +0x14 on the Wii, +0x1C on the Switch), health (+0xA4 =
+//     MarioActor +0x6B0; the Switch's +0x890), power-up (+0xEC = +0x6F8: +0x8d8)
+static const char *const k_records2[] = {  // (the user file's galaxy records, in the Wii's order)
+    "AbekobeGalaxy", "AncientExcavationGalaxy", "BigGalaxy", "BigTree2Galaxy", "BigWaterFallGalaxy", "ChallengeGliderGalaxy",
+    "ChaosGravityGalaxy", "CloudGardenGalaxy", "DigMineGalaxy", "DimensionBigCastleGalaxy", "FlowerHighlandGalaxy", "GhostConveyorGalaxy",
+    "GoroRockGalaxy", "HomeCenterGalaxy", "HoneyBeeVillageGalaxy", "IslandFleetGalaxy", "JungleGliderGalaxy", "KachikochiLavaGalaxy",
+    "KingOfKingsGalaxy", "KoopaJrLv2Galaxy", "LongForCastleGalaxy", "MadnessOnimasuGalaxy", "MagicGalaxy", "MarioOnMarioGalaxy",
+    "MemoryRoadGalaxy", "MokumokuValleyGalaxy", "MysteryCandyGalaxy", "OmoteuLandGalaxy", "QuicksandGalaxy", "RedBlueExGalaxy",
+    "SecretAthleticGalaxy", "StarCreekGalaxy", "SwitchMoveBlockGalaxy", "TamakoroPlanetGalaxy", "TamakoroSliderGalaxy",
+    "TeresaLabyrinthGalaxy", "ThunderFleetGalaxy", "TimerSwitchingPlatformGalaxy", "TropicalResortGalaxy", "TwisterTowerGalaxy",
+    "UnderGroundDangeonGalaxy", "VsKoopaGravityGalaxy", "VsKoopaJrLv1Galaxy", "VsKoopaJrLv3Galaxy", "VsKoopaLv1Galaxy", "VsKoopaLv3Galaxy",
+    "WanwanFactoryGalaxy", "WhiteSnowGalaxy", "YosshiHomeGalaxy"};
+static const struct { const char *name; uint16_t code; } k_code2[] = {  // (world * 256 + its number there)
+    {"AbekobeGalaxy", 0x10d}, {"AncientExcavationGalaxy", 0x60c}, {"BigGalaxy", 0x402}, {"BigTree2Galaxy", 0x302}, {"BigWaterFallGalaxy", 0x205},
+    {"ChallengeGliderGalaxy", 0x505}, {"ChaosGravityGalaxy", 0x508}, {"CloudGardenGalaxy", 0x307}, {"DigMineGalaxy", 0x106},
+    {"FlowerHighlandGalaxy", 0x20a}, {"GhostConveyorGalaxy", 0x304}, {"GoroRockGalaxy", 0x204}, {"HomeCenterGalaxy", 0x201},
+    {"HoneyBeeVillageGalaxy", 0x407}, {"IslandFleetGalaxy", 0x101}, {"JungleGliderGalaxy", 0x208}, {"KachikochiLavaGalaxy", 0x50a},
+    {"KingOfKingsGalaxy", 0x709}, {"KoopaJrLv2Galaxy", 0x30f}, {"LongForCastleGalaxy", 0x60e}, {"MadnessOnimasuGalaxy", 0x707},
+    {"MagicGalaxy", 0x604}, {"MarioOnMarioGalaxy", 0x701}, {"MemoryRoadGalaxy", 0x608}, {"MokumokuValleyGalaxy", 0x10a},
+    {"MysteryCandyGalaxy", 0x40a}, {"OmoteuLandGalaxy", 0x403}, {"QuicksandGalaxy", 0x504}, {"RedBlueExGalaxy", 0x108},
+    {"SecretAthleticGalaxy", 0x705}, {"StarCreekGalaxy", 0x209}, {"SwitchMoveBlockGalaxy", 0x70c}, {"TamakoroPlanetGalaxy", 0x30b},
+    {"TamakoroSliderGalaxy", 0x703}, {"TeresaLabyrinthGalaxy", 0x503}, {"ThunderFleetGalaxy", 0x501}, {"TimerSwitchingPlatformGalaxy", 0x306},
+    {"TropicalResortGalaxy", 0x408}, {"TwisterTowerGalaxy", 0x601}, {"UnderGroundDangeonGalaxy", 0x609}, {"VsKoopaGravityGalaxy", 0x40d},
+    {"VsKoopaJrLv1Galaxy", 0x10e}, {"VsKoopaJrLv3Galaxy", 0x50c}, {"VsKoopaLv1Galaxy", 0x20e}, {"VsKoopaLv3Galaxy", 0x606},
+    {"WanwanFactoryGalaxy", 0x40b}, {"WhiteSnowGalaxy", 0x309}, {"YosshiHomeGalaxy", 0x102}, {"DimensionBigCastleGalaxy", 0x70d}};
+static int where2(int *scenario) {  // the galaxy's code (0: none)
+    char scene[33], stage[33];
+    int n = 0;
+    if (!game_where(scene, stage, &n)) return 0;
+    if (scenario) *scenario = n;
+    for (size_t i = 0; i < sizeof k_code2 / sizeof *k_code2; i++)
+        if (!strcmp(stage, k_code2[i].name)) return k_code2[i].code;
+    return 0;
+}
+static uint32_t rr32(uint32_t off) { const uint64_t t = gx_run_record(); return t ? *(const uint32_t *)(uintptr_t)(t + off) : 0; }
+static uint64_t v2_id(uint64_t o) { (void)o; return 0x53423445; }  // ("SB4E": the region's letter, which the set checks)
+static uint64_t v2_star(uint64_t o) { (void)o; return gx_run_record() ? rr32(0x50) : 0xFFFFFFFFu; }
+static uint64_t v2_bits(uint64_t o) { (void)o; return rr32(0x54); }
+static uint64_t v2_coins(uint64_t o) { (void)o; return rr32(0x5C); }
+static uint64_t v2_purple(uint64_t o) { (void)o; return rr32(0x64); }
+static uint64_t v2_time(uint64_t o) { (void)o; return rr32(0x6C); }
+static uint64_t v2_misses(uint64_t o) { (void)o; return rr32(0x80); }
+static uint64_t v2_galaxy_no(uint64_t o) { (void)o; return (uint32_t)(where2(NULL) & 0xFF); }
+static uint64_t v2_world(uint64_t o) { (void)o; return (uint32_t)(where2(NULL) >> 8); }
+static uint64_t v2_scenario(uint64_t o) { (void)o; int n = 0; where2(&n); return (uint32_t)n; }
+static uint64_t v2_lives(uint64_t o) { (void)o; return (uint32_t)gx_play_u16(0x10); }
+static uint64_t v2_pbits(uint64_t o) { (void)o; return (uint32_t)gx_play_u16(0x12); }
+static uint64_t v2_pcoins(uint64_t o) { (void)o; return (uint32_t)gx_play_u16(0x14); }
+static uint64_t f_one(uint64_t p) { (void)p; return 1; }  // (an object that's always there: its fields are answered by functions)
+static uint64_t f_records(uint64_t p) { (void)p; return 0x1000; }  // (the records: 0x1000 + the Wii's index)
+static uint64_t f_self2(uint64_t p) { return p; }
+static uint64_t rec_star(uint64_t o, int star) {
+    const uint64_t i = o - 0x1000;
+    return i < sizeof k_records2 / sizeof *k_records2 ? (uint32_t)(gx_star_flags(k_records2[i], star) & 0xFF) : 0;
+}
+static uint64_t rec_star1(uint64_t o) { return rec_star(o, 1); }
+static uint64_t rec_star2(uint64_t o) { return rec_star(o, 2); }
+static uint64_t rec_star3(uint64_t o) { return rec_star(o, 3); }
+static uint64_t f_mario_on(uint64_t p) { (void)p; return gx_mario() ? 1 : 0; }
+static uint64_t f_mario2(uint64_t p) { (void)p; return gx_mario(); }
+
+extern const Kind k2_scensel, k2_user, k2_records, k2_record, k2_sd1, k2_sd2, k2_sd3, k2_sd4, k2_sd5, k2_mario;
+static const Field f2_abs[] = {FN(0x00, 4, v2_id), PTRF(0x7d0e1c, f_mario_on, k2_sd1), FN(0xa755f8, 4, v2_galaxy_no), PTRF(0xa74c50, f_one, k2_scensel),
+                               FN(0xa75cf4, 4, v2_star), FN(0xa75cf8, 4, v2_bits), FN(0xa75d00, 4, v2_coins), FN(0xa75d08, 4, v2_purple),
+                               FN(0xa75d10, 4, v2_time), FN(0xa75d1c, 4, v2_misses), PTRF(0xa76730, f_one, k2_user), FN(0xa770a7, 1, v2_world)};
+static const Field f2_scensel[] = {FN(0x2c, 4, v2_scenario)};
+static const Field f2_user[] = {PTRF(0x64, f_records, k2_records), FN(0x1d70, 2, v2_lives), FN(0x1d72, 2, v2_pbits), FN(0x1d74, 2, v2_pcoins)};
+static const Field f2_records[] = {PTRF(0x00, f_self2, k2_record)};
+static const Field f2_record[] = {FN(0x38, 1, rec_star1), FN(0x44, 1, rec_star2), FN(0x50, 1, rec_star3)};
+static const Field f2_sd1[] = {PTRF(0x1c0, f_mario_on, k2_sd2)};
+static const Field f2_sd2[] = {PTRF(0x1c, f_mario_on, k2_sd3)};
+static const Field f2_sd3[] = {PTRF(0x14, f_mario_on, k2_sd4)};
+static const Field f2_sd4[] = {PTRF(0x4c, f_mario_on, k2_sd5)};
+static const Field f2_sd5[] = {PTRF(0x20, f_mario2, k2_mario)};
+static const Field f2_mario[] = {WORDS(0xffffffb8u, 12, 0x1c), U32(0xa4, 0x890), U16(0xec, 0x8d8)};
+static const Kind k2_abs = KIND("Galaxy 2", 0, f2_abs);
+const Kind k2_scensel = KIND("ScenarioSelectLayout", 0x40, f2_scensel);
+const Kind k2_user = KIND("(the user file)", 0x1e00, f2_user);
+const Kind k2_records = ARRAY("its galaxies' records", 0x100, f2_records, 4, 1);
+const Kind k2_record = KIND("a galaxy's record", 0x60, f2_record);
+const Kind k2_sd1 = KIND("JAIStreamMgr", 0x200, f2_sd1);
+const Kind k2_sd2 = KIND("(the stream manager's)", 0x20, f2_sd2);
+const Kind k2_sd3 = KIND("(Mario's sound object)", 0x20, f2_sd3);
+const Kind k2_sd4 = KIND("(MarioActor's place)", 0x60, f2_sd4);
+const Kind k2_sd5 = KIND("(MarioActor +0x60)", 0x30, f2_sd5);
+const Kind k2_mario = KIND("MarioActor (+0x60C)", 0x200, f2_mario);
+
 // ------------------------------------------------------------------ the made-up addresses
 // The fixed addresses (each game's root kind) live below FAKE; each object reached through a pointer gets a window
 // from FAKE up, the same one for the same path while the game runs (rcheevos keeps a read's last values by address).
@@ -175,7 +277,7 @@ static int nnodes;
 static uint32_t next_free = FAKE + NEG, frame_no = 1;
 static int unmapped;
 
-static const Kind *root_kind(void) { return ach_game_now() == 0 ? &k1_abs : NULL; }
+static const Kind *root_kind(void) { return ach_game_now() == 0 ? &k1_abs : &k2_abs; }
 void ach_wii_frame(void) { frame_no++; }
 int ach_wii_unmapped(void) { return unmapped; }
 
@@ -183,7 +285,7 @@ static uint64_t node_sw(int n) {
     Node *d = &nodes[n];
     if (d->seen != frame_no) {
         const uint64_t parent = d->parent < 0 ? 0 : node_sw(d->parent);
-        if (d->via->fn) d->sw = d->parent < 0 || parent ? d->via->fn(parent) : 0;
+        if (d->via->fn) d->sw = d->parent < 0 || parent ? d->via->fn(parent + d->sw_add) : 0;
         else d->sw = parent ? ptr(parent + d->via->sw + d->sw_add) : 0;
         d->seen = frame_no;
     }
@@ -228,7 +330,7 @@ static uint8_t byte_at(int n, uint32_t off) {
             memcpy(v, (const void *)(uintptr_t)(obj + add + f->sw), f->size);
         } else if (obj && f->type == T_BYTES32) {
             for (uint32_t j = 0; j + 4 <= f->size; j += 4) put_be(v + j, *(const uint32_t *)(uintptr_t)(obj + add + f->sw + j), 4);
-        } else if (obj) {
+        } else if (obj || (n < 0 && f->type == T_FN)) {  // (the root's own fields: functions)
             uint32_t x = 0;
             switch (f->type) {
             case T_U8: x = *(const uint8_t *)(uintptr_t)(obj + add + f->sw); break;
@@ -240,6 +342,8 @@ static uint8_t byte_at(int n, uint32_t off) {
         }
         return v[sub - f->off];
     }
+    for (int i = 0; i < k->nfields; i++)  // (a 24-bit read one byte into a pointer: rcheevos reads 4 bytes, uses 3)
+        if (k->fields[i].type == T_PTR && sub == k->fields[i].off + 4) return 0;
     miss(k, sub);
     return 0;
 }
@@ -255,8 +359,9 @@ uint32_t ach_wii_read(uint32_t address, uint8_t *buffer, uint32_t num_bytes, voi
             for (int k = 0; k < nnodes; k++)
                 if (a + NEG >= nodes[k].base && a < nodes[k].base + nodes[k].kind->span) { n = k, off = a - nodes[k].base; break; }
             if (n == -2) continue;  // (no window there: 0)
-        } else if (a < 0x3100) {
-            continue;  // (the Wii's low memory: where a chain through a null pointer lands, as before Mario's there)
+        } else if (a < 0x3100 && (a >= 8 || ach_game_now() == 0)) {
+            continue;  // (the Wii's low memory: where a chain through a null pointer lands, as before Mario's there; its
+                       // first bytes are the game's id, which Galaxy 2's set reads for the region: answered)
         }
         buffer[i] = byte_at(n, off);
     }

@@ -39,7 +39,7 @@ graphics run on your graphics card's Vulkan driver.
 - Your save from an emulator or a Switch backup, brought over on the start screen
 - Mods: Switch mods and Dolphin texture packs as downloaded (zips too), switched on and off on the start screen
 - **Achievements** (menu, Achievements page; off until you turn them on): RetroAchievements' sets for the Wii games, in
-  our own words - 185 of their 260 so far: the story, the power-ups, the comets, every galaxy's stars, Luigi's file in the
+  our own words - 195 of their 260 so far: the story, the power-ups, the comets, every galaxy's stars, Luigi's file in the
   first game, and in the second the Grand Stars, Power and green stars, Comet Medals, each world, the Chimp's records and
   the worlds' speedruns by your best times; and challenges within a star's run - under a time, without jumping, with so
   many coins or Star Bits, without a hit or a life lost, with or without a power-up. Earned as they happen in play, with a
