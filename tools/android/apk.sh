@@ -1,5 +1,5 @@
 #!/bin/bash
-# tools/android/apk.sh: build/android/NovaRecomp-<version>-android.apk - the runtime (make PLATFORM=android) with its
+# tools/android/apk.sh: build/android/Nova-<version>-android.apk - the runtime (make PLATFORM=android) with its
 # libraries (tools/android/build_deps.sh) and SDL's Java activity, packaged by Gradle (android/, which Android Studio
 # opens too). No game code inside: like the PC builds, the game code library is built from the player's own game files
 # (make PLATFORM=android build/android/build/novagame.so, for now on a PC) and copied to the device with the game files.
@@ -34,5 +34,5 @@ W() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 echo "sdk.dir=$(W "$SDK")" > android/local.properties
 GRADLE=./gradlew; [ $HOST = windows-x86_64 ] && GRADLE=./gradlew.bat
 (cd android && "$GRADLE" --no-daemon -q assembleRelease)
-cp android/app/build/outputs/apk/release/app-release.apk "$A/NovaRecomp-$VERSION-android.apk"
-echo "built $A/NovaRecomp-$VERSION-android.apk ($(du -h "$A/NovaRecomp-$VERSION-android.apk" | cut -f1))"
+cp android/app/build/outputs/apk/release/app-release.apk "$A/Nova-$VERSION-android.apk"
+echo "built $A/Nova-$VERSION-android.apk ($(du -h "$A/Nova-$VERSION-android.apk" | cut -f1))"

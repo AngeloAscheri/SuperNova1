@@ -1,5 +1,5 @@
 #!/bin/bash
-# make app: build/NovaRecomp.app from <exe> (default build/mac15/novarecomp). Contents/MacOS: the executable;
+# make app: build/Nova.app from <exe> (default build/mac15/nova). Contents/MacOS: the executable;
 # Contents/Frameworks: every non-system dylib it loads (SDL3, FFmpeg, the Vulkan loader, shaderc; from build/deps, else
 # Homebrew), load paths rewritten to @rpath, and MoltenVK, which the loader opens through its ICD file
 # (Contents/Resources/vulkan/icd.d, where the loader looks inside an app bundle; runtime/nvn/vulkan/device.c also
@@ -11,8 +11,8 @@
 # lists them); without it the newest minimum found inside is used.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-EXE=${1:-build/mac15/novarecomp}
-APP="build/NovaRecomp.app"
+EXE=${1:-build/mac15/nova}
+APP="build/Nova.app"
 DEPS=$PWD/build/deps
 BUNDLE_ID=$(sed -n 's/^#define RT_BUNDLE_ID "\(.*\)"/\1/p' runtime/paths.h)
 VERSION=$(sed -n 's/^#define LARECOMP_VERSION "\(.*\)"/\1/p' runtime/ui/launcher.mm)
@@ -33,8 +33,8 @@ if nm "$EXE" | grep ' _f_70' >/dev/null; then echo "$EXE has game code linked in
 rm -rf "$APP"
 C="$APP/Contents"
 mkdir -p "$C/MacOS" "$C/Frameworks" "$C/Resources"
-cp "$EXE" "$C/MacOS/novarecomp"
-strip -S "$C/MacOS/novarecomp"  # (debug-map entries only: the symbols crash reports name functions by stay)
+cp "$EXE" "$C/MacOS/nova"
+strip -S "$C/MacOS/nova"  # (debug-map entries only: the symbols crash reports name functions by stay)
 cp -R "$GEN_HELPER" "$C/Resources/novagen"
 cp -R "$ZIG" "$C/Resources/zig"
 mkdir "$C/Resources/gamelib-src"
@@ -79,7 +79,7 @@ find_dep() {  # dep as referenced by (the original of) $2 -> a real file
 }
 deps_of() { otool -L "$1" | tail -n +2 | awk '{print $1}' | grep -v "^$(otool -D "$1" | tail -n +2 | head -1)\$" || true; }
 origin() { local s; s="$(dirname "$1")/.$(basename "$1").src"; if [ -f "$s" ]; then cat "$s"; else echo "$1"; fi; }
-queue="$C/MacOS/novarecomp"
+queue="$C/MacOS/nova"
 copied=" "
 while [ -n "$queue" ]; do
     f=${queue%%|*}; [ "$queue" = "$f" ] && queue= || queue=${queue#*|}
@@ -100,8 +100,8 @@ while [ -n "$queue" ]; do
 done
 rm -f "$C/Frameworks"/.*.src
 rpaths() { otool -l "$1" | awk '/LC_RPATH/ {getline; getline; print $2}'; }
-for r in $(rpaths "$C/MacOS/novarecomp"); do install_name_tool -delete_rpath "$r" "$C/MacOS/novarecomp"; done
-install_name_tool -add_rpath "@executable_path/../Frameworks" "$C/MacOS/novarecomp"
+for r in $(rpaths "$C/MacOS/nova"); do install_name_tool -delete_rpath "$r" "$C/MacOS/nova"; done
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$C/MacOS/nova"
 for f in "$C/Frameworks"/*.dylib; do  # (their own build rpaths, if any: point them at the bundle instead)
     for r in $(rpaths "$f"); do install_name_tool -delete_rpath "$r" "$f"; done
     install_name_tool -add_rpath "@loader_path" "$f" 2>/dev/null || true
@@ -144,10 +144,10 @@ cat > "$C/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleExecutable</key><string>novarecomp</string>
+    <key>CFBundleExecutable</key><string>nova</string>
     <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
-    <key>CFBundleName</key><string>NovaRecomp</string>
-    <key>CFBundleDisplayName</key><string>NovaRecomp</string>
+    <key>CFBundleName</key><string>Nova</string>
+    <key>CFBundleDisplayName</key><string>Nova</string>
     <key>CFBundleIconFile</key><string>icon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
@@ -164,7 +164,7 @@ printf 'APPL????' > "$C/PkgInfo"
 
 # ---- ad-hoc signature (Apple Silicon refuses to run unsigned code; the rewrites above invalidated the originals):
 # every Mach-O inside first, then the bundle
-while read -r f; do [ "$f" = "$C/MacOS/novarecomp" ] || codesign -f -s - "$f" 2>/dev/null; done < <(machos)
+while read -r f; do [ "$f" = "$C/MacOS/nova" ] || codesign -f -s - "$f" 2>/dev/null; done < <(machos)
 codesign -f -s - "$APP"
 codesign --verify --strict "$APP"
 if find "$APP" -name 'novagame*' | grep . >/dev/null; then echo "game code inside $APP"; exit 1; fi

@@ -17,7 +17,7 @@
 // a gateway, Wi-Fi or Ethernet, a home network's range (192.168.x.x first), not a VPN's or virtual machine's
 // (lan_candidates). Pressing the row again while the code is shown moves to the next address.
 //
-// Windows may ask the first time whether NovaRecomp may use the network (its firewall): the page says so.
+// Windows may ask the first time whether Nova may use the network (its firewall): the page says so.
 // Test runs with a stand-in server (LARECOMP_RA_HOST) serve it on this computer only (127.0.0.1): no firewall question.
 #ifdef _WIN32
 #ifndef _CRT_RAND_S
@@ -348,7 +348,7 @@ static bool read_request(sock_t c, char *buf, size_t cap, char **method, char **
 static const char k_page[] =
     "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n"
     "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\">\n"
-    "<title>NovaRecomp: log in to RetroAchievements</title>\n<style>\n"
+    "<title>Nova: log in to RetroAchievements</title>\n<style>\n"
     "body{margin:0;background:#061233;color:#ffffff;font:17px/1.45 system-ui,-apple-system,\"Segoe UI\",Roboto,sans-serif}\n"
     "main{max-width:30em;margin:0 auto;padding:22px 18px 40px}\n"
     ".k{color:#7fe6f5;font-size:13px;letter-spacing:.12em;text-transform:uppercase;margin:0}\n"
@@ -360,8 +360,8 @@ static const char k_page[] =
     "text-transform:uppercase;color:#283042;background:#ffffff;border:3px solid #00d6f0;border-radius:999px}\n"
     "button:disabled,input:disabled{opacity:.45}\n#s{margin-top:18px;min-height:1.5em;color:#ffde46;font-weight:600}\n"
     ".f{color:#b8dcec;font-size:14px;margin-top:26px}\na{color:#ffde46}\n</style></head><body><main>\n"
-    "<p class=\"k\">NovaRecomp</p>\n<h1>Log in to RetroAchievements</h1>\n"
-    "<p>Your name and password go to NovaRecomp on your computer, which logs in to retroachievements.org once and keeps "
+    "<p class=\"k\">Nova</p>\n<h1>Log in to RetroAchievements</h1>\n"
+    "<p>Your name and password go to Nova on your computer, which logs in to retroachievements.org once and keeps "
     "only a login token, never your password.</p>\n"
     "<form id=\"f\">\n<label for=\"u\">Username</label>\n"
     "<input id=\"u\" name=\"username\" autocomplete=\"username\" autocapitalize=\"off\" autocorrect=\"off\" "
@@ -432,7 +432,7 @@ static bool phone_login(sock_t c, const char *body, const uint8_t *pad, char *ta
                                                          plat_now_ns() < until;)
             plat_sleep_until_ns(plat_now_ns() + NS / 10);
         ok = r > 0;
-        if (ok) snprintf(msg, sizeof msg, "Logged in. The achievements you earn in NovaRecomp go to your "
+        if (ok) snprintf(msg, sizeof msg, "Logged in. The achievements you earn in Nova go to your "
                                           "RetroAchievements account now. You can close this page.");
         else {
             snprintf(tab_msg, tab_cap, "%s", why[0] ? why : "No answer from RetroAchievements.");

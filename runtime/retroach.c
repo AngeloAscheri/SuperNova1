@@ -2,7 +2,7 @@
 // player's RetroAchievements account, to the sets our achievements follow: Super Mario Galaxy for the Wii (game 189) and
 // Super Mario Galaxy 2 (game 190). Since 2026-12-06 RetroAchievements lets recompilations and decompilations use a game's
 // existing set in Casual (softcore) mode with no approval: the set as it is, never a hardcore unlock, and a User-Agent
-// of their own ("NovaRecomp/<version> ...", user_agent below). Ported from TTYDRecomp's, itself from PrimeRecomp's.
+// of their own ("Nova/<version> ...", user_agent below). Ported from TTYDRecomp's, itself from PrimeRecomp's.
 //
 // What's sent is what achievements-<game>.txt holds: each one earned here that has its place in the set (AchInfo.ra)
 // and isn't on the account yet - at the start of each game session (the server lists the account's unlocks) and then as
@@ -10,7 +10,7 @@
 // was earned. Only the game being played's: the other's go the next time it's played.
 //
 // The login: the player's name and password (the Achievements page) are sent once, for the token the server returns;
-// only that token is kept, with the name, in retroachievements.txt in the data folder (apart from novarecomp.ini, which
+// only that token is kept, with the name, in retroachievements.txt in the data folder (apart from nova.ini, which
 // players share). Logging out deletes it. The log never names the account.
 //
 // The requests and replies are rcheevos' (third_party/rcheevos, built in runtime/rcheevos_unity.c), sent with the
@@ -111,7 +111,7 @@ static bool cred_save(const char *user, const char *token) {
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "wb");
     if (!f) return false;
-    fprintf(f, "# NovaRecomp: your RetroAchievements login - its token, not your password. Log out on the Achievements page, "
+    fprintf(f, "# Nova: your RetroAchievements login - its token, not your password. Log out on the Achievements page, "
                "or delete this file.\nuser %s\ntoken %s\n", user, token);
     bool ok = !ferror(f);
     if (fclose(f) || !ok) { remove(tmp); return false; }
@@ -147,7 +147,7 @@ static const char *user_agent(void) {
 #else
         const char *arch = "x86-64";
 #endif
-        snprintf(ua, sizeof ua, "NovaRecomp/%s (%s; %s; +https://github.com/gminustwo/novarecomp) rcheevos/%s", v, os,
+        snprintf(ua, sizeof ua, "Nova/%s (%s; %s; +https://github.com/gminustwo/nova) rcheevos/%s", v, os,
                  arch, RCHEEVOS_VERSION_STRING);
     }
     return ua;

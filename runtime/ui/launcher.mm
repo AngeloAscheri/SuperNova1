@@ -189,7 +189,7 @@ static bool set_up(const Found &f) {
         mkdir(root.c_str(), 0755);
         copy_before = 0, copy_all = romfs_dir_bytes(f.romfs.c_str());
         if (!romfs_copy_tree(f.exefs.c_str(), (root + "/exefs").c_str(), NULL) || !romfs_copy_tree(f.romfs.c_str(), (root + "/romfs").c_str(), copied)) {
-            fail("The files couldn't be copied", "Is there room for them? The two games take 8 GB together. They go into the extracted folder next to NovaRecomp.");
+            fail("The files couldn't be copied", "Is there room for them? The two games take 8 GB together. They go into the extracted folder next to Nova.");
             return false;
         }
     }
@@ -205,7 +205,7 @@ static bool set_up(const Found &f) {
     o.jobs = cores > 4 ? cores * 3 / 4 : cores;  // (the computer stays usable)
     char why[400] = "";
     if (!gamebuild_run(root.c_str(), &o, why, sizeof why)) {
-        fail(std::string(g.name) + " couldn't be prepared", std::string(why) + ". The log says more: user/logs, next to NovaRecomp.");
+        fail(std::string(g.name) + " couldn't be prepared", std::string(why) + ". The log says more: user/logs, next to Nova.");
         return false;
     }
     return true;
@@ -226,7 +226,7 @@ static void *setup_main(void *) {
         if (found.empty()) find_games(parent(from), 3, found, &other, &packed);  // (its exefs or romfs chosen: the other beside it)
         if (found.empty()) {
             ok = false;
-            if (other) fail("This version isn't supported", "NovaRecomp needs Super Mario Galaxy and Super Mario Galaxy 2 for Switch with their update 1.2.0.");
+            if (other) fail("This version isn't supported", "Nova needs Super Mario Galaxy and Super Mario Galaxy 2 for Switch with their update 1.2.0.");
             else if (packed) fail("The game is still packed", "Choose a folder with its extracted files: an exefs folder and a romfs folder.");
             else fail("No game found there", "Choose a folder with a game's extracted files: an exefs folder and a romfs folder.");
         }
@@ -377,19 +377,19 @@ static bool frame(int *play) {  // false: quit
         Box b = {W / 2 - 600, H / 2 - 330, 1200, 660};
         panel(b, std::string("Set up ") + games[help_game].name);
         text_wrapped(NORMAL, 30, b.x + 60, b.y + 120, b.w - 120, WHITE,
-                     "NovaRecomp plays your own copy of the game. Take its files out of it with a tool of your choice, with the update 1.2.0 applied, "
+                     "Nova plays your own copy of the game. Take its files out of it with a tool of your choice, with the update 1.2.0 applied, "
                      "so that you have a folder with two folders in it:");
         text(NORMAL, 32, b.x + 100, b.y + 300, YELLOW, "exefs");
         text(SMALL, 28, b.x + 250, b.y + 300, SOFT, "the program: main, sdk and a few more");
         text(NORMAL, 32, b.x + 100, b.y + 352, YELLOW, "romfs");
         text(SMALL, 28, b.x + 250, b.y + 352, SOFT, "everything else: StageData, ObjectData, AudioRes ...");
-        text_wrapped(NORMAL, 30, b.x + 60, b.y + 406, b.w - 120, WHITE, "Choose that folder, or one with both games' folders in it. The files are copied next to NovaRecomp; yours stay as they are.");
+        text_wrapped(NORMAL, 30, b.x + 60, b.y + 406, b.w - 120, WHITE, "Choose that folder, or one with both games' folders in it. The files are copied next to Nova; yours stay as they are.");
         if (button("help/choose", {b.x + b.w / 2 - 20, b.y + b.h - 112, 420, 78}, "Choose the folder", 35)) choose_folder(on_pick, NULL);
         if (button("help/back", {b.x + b.w / 2 - 340, b.y + b.h - 112, 280, 78}, "Back", 35) | pressed(BACK)) screen = MAIN, focus(std::string("game/") + games[help_game].id);
         return true;
     }
     // the two games
-    text(LARGE, 60, W / 2, 84, WHITE, "NovaRecomp", 0.5f, true);
+    text(LARGE, 60, W / 2, 84, WHITE, "Nova", 0.5f, true);
     float w = fminf(760, (W - 200) / 2), h = 620, gap = 56, x = W / 2 - w - gap / 2, y = 170;
     for (int i = 0; i < 2; i++) {
         bool go = false;

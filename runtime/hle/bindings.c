@@ -1,5 +1,5 @@
 // Control remapping: the tables runtime/hle/input.c reads on every input event (so a change applies at once), the capture
-// behind the menu's "Press it now", and their novarecomp.ini lines. See runtime/input_bind.h.
+// behind the menu's "Press it now", and their nova.ini lines. See runtime/input_bind.h.
 #include <SDL3/SDL.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -65,7 +65,7 @@ static const char *const k_actions[BIND_KEY_COUNT] = {
     "Crouch, ground pound", "Shoot Star Bits", "Pause", "", "Camera left", "Camera up", "Camera right", "Camera down",
     "Move", "Move", "Move", "Move", "Camera", "Camera", "Camera", "Camera",
 };
-static const char *const k_pad_ini[PADB_HOST_COUNT] = {  // (novarecomp.ini)
+static const char *const k_pad_ini[PADB_HOST_COUNT] = {  // (nova.ini)
     "south", "east", "west", "north", "back", "guide", "start", "lstick", "rstick", "lshoulder", "rshoulder",
     "dpad_up", "dpad_down", "dpad_left", "dpad_right", "misc1", "rpaddle1", "lpaddle1", "rpaddle2", "lpaddle2",
     "touchpad", "misc2", "misc3", "misc4", "misc5", "misc6", "ltrigger", "rtrigger",
@@ -184,7 +184,7 @@ bool bind_capture_event(const SDL_Event *e) {
         if (e->key.repeat) return true;
         if (e->key.scancode == SDL_SCANCODE_ESCAPE) capture_end(3);
         else if (keys && (e->key.scancode < SDL_SCANCODE_F1 || e->key.scancode > SDL_SCANCODE_F12) && e->key.scancode < SDL_SCANCODE_COUNT)
-            assign(dev, e->key.scancode);  // (the F keys are NovaRecomp's own)
+            assign(dev, e->key.scancode);  // (the F keys are Nova's own)
         return true;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         if (keys && e->button.button >= 1 && e->button.button <= 5) assign(dev, BIND_MOUSE_LEFT + e->button.button - 1);
@@ -205,7 +205,7 @@ bool bind_capture_event(const SDL_Event *e) {
     }
 }
 
-// ------------------------------------------------------------------ novarecomp.ini
+// ------------------------------------------------------------------ nova.ini
 bool bind_settings_load(const char *key, const char *val) {
     const bool pad = !strncmp(key, "bind_pad_", 9);
     if (!pad && strncmp(key, "bind_key_", 9)) return false;

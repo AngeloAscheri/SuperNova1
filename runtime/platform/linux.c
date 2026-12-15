@@ -86,7 +86,7 @@ void plat_thread_background(void) { setpriority(PRIO_PROCESS, (id_t)gettid(), 10
 static void require_cpu(void) {
     __builtin_cpu_init();
     if (__builtin_cpu_supports("sse4.2") && __builtin_cpu_supports("popcnt") && __builtin_cpu_supports("ssse3")) return;
-    fprintf(stderr, "FATAL: NovaRecomp needs a CPU with SSE4.2 (Intel Nehalem / 2008 or newer, AMD Bulldozer / 2011 "
+    fprintf(stderr, "FATAL: Nova needs a CPU with SSE4.2 (Intel Nehalem / 2008 or newer, AMD Bulldozer / 2011 "
                     "or newer).\n");
     exit(1);
 }
@@ -116,7 +116,7 @@ void plat_init(void) {
 
 // A folder that already holds a setup: game files, the player's user/, or the files from before user/ (2026-11-29)
 static bool has_setup(const char *dir) {
-    static const char *const names[] = {"extracted", "user", "save", "novarecomp.ini"};
+    static const char *const names[] = {"extracted", "user", "save", "nova.ini"};
     char p[1100];
     struct stat st;
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
@@ -130,14 +130,14 @@ static bool has_setup(const char *dir) {
 // plat_init's log too). Portable, as on Windows (2026-12-02): the folder the AppImage is in ($APPIMAGE: the AppImage
 // itself is a read-only mount), or the program's own outside an AppImage. The game files go in extracted/ there, and
 // saves, settings and logs in user/ beside the program, so moving or backing up the folder takes everything, and an
-// AppImage on a Steam Deck's SD card keeps its game files there. $XDG_DATA_HOME/novarecomp
-// (~/.local/share/novarecomp), the folder used until then, where that folder can't be written (an AppImage in /opt),
+// AppImage on a Steam Deck's SD card keeps its game files there. $XDG_DATA_HOME/nova
+// (~/.local/share/nova), the folder used until then, where that folder can't be written (an AppImage in /opt),
 // or where it holds no setup yet and that one holds one from before. Returns why, for the log.
 const char *linux_data_root(char *buf, size_t size) {
     char xdg[1024], dir[1024] = "";
     const char *x = getenv("XDG_DATA_HOME"), *home = getenv("HOME"), *ai = getenv("APPIMAGE");
-    if (x && *x == '/') snprintf(xdg, sizeof xdg, "%s/novarecomp", x);
-    else snprintf(xdg, sizeof xdg, "%s/.local/share/novarecomp", home && *home ? home : "/tmp");
+    if (x && *x == '/') snprintf(xdg, sizeof xdg, "%s/nova", x);
+    else snprintf(xdg, sizeof xdg, "%s/.local/share/nova", home && *home ? home : "/tmp");
     bool appimage = ai && *ai == '/';
     if (appimage) snprintf(dir, sizeof dir, "%s", ai);
     else if (!plat_exe_path(dir, sizeof dir)) dir[0] = 0;
@@ -161,7 +161,7 @@ bool plat_exe_path(char *buf, size_t size) {
     // (the process is the system's app_process: the "program folder", where shipped resources are looked for
     // (rt_resource), is the data root, which the app fills from the APK's assets - runtime/paths.c)
     const char *root = getenv("LARECOMP_DATA_ROOT");
-    return root && (size_t)snprintf(buf, size, "%s/novarecomp", root) < size;
+    return root && (size_t)snprintf(buf, size, "%s/nova", root) < size;
 #endif
     ssize_t n = readlink("/proc/self/exe", buf, size - 1);
     if (n <= 0) return false;
@@ -202,7 +202,7 @@ void plat_exec(char *const argv[]) {
 const char *rt_host_fn_name(uint64_t pc, uint64_t *offset);  // runtime/dispatch.c
 
 // Static runtime functions come out as the nearest guest function (plat_symbol knows exported ones only: the Makefile
-// links with -rdynamic), so backtrace lines also give the offset in the executable (addr2line -fe novarecomp <offset>).
+// links with -rdynamic), so backtrace lines also give the offset in the executable (addr2line -fe nova <offset>).
 #ifdef __ANDROID__
 typedef struct { void **bt; int n, max; } UnwindState;
 static _Unwind_Reason_Code unwind_one(struct _Unwind_Context *ctx, void *arg) {
@@ -261,7 +261,7 @@ void plat_print_backtrace(void) {
         if (!s && ours) s = rt_host_fn_name(pc, &off);
         const char *mod = di.dli_fname ? (strrchr(di.dli_fname, '/') ? strrchr(di.dli_fname, '/') + 1 : di.dli_fname) : "?";
         uint64_t moff = pc - (uint64_t)(uintptr_t)di.dli_fbase;
-        if (s && ours) fprintf(stderr, "  #%-2d %016llx %s+%llx (novarecomp+%llx)\n", i, (unsigned long long)pc, s,
+        if (s && ours) fprintf(stderr, "  #%-2d %016llx %s+%llx (nova+%llx)\n", i, (unsigned long long)pc, s,
                                (unsigned long long)off, (unsigned long long)moff);
         else if (s) fprintf(stderr, "  #%-2d %016llx %s+%llx (%s)\n", i, (unsigned long long)pc, s, (unsigned long long)off, mod);
         else fprintf(stderr, "  #%-2d %016llx %s+%llx\n", i, (unsigned long long)pc, mod, (unsigned long long)moff);

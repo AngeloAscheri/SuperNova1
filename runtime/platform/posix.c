@@ -35,8 +35,8 @@ void plat_sleep_guest(uint64_t ns) {
 }
 
 // ---- log
-// The session log (runtime/log.c): user/logs/novarecomp_<date>_<time>.log in the data folder, the newest 10 kept,
-// whether NovaRecomp was started from a desktop, Steam or a terminal (which still gets every line). The folder is
+// The session log (runtime/log.c): user/logs/nova_<date>_<time>.log in the data folder, the newest 10 kept,
+// whether Nova was started from a desktop, Steam or a terminal (which still gets every line). The folder is
 // chosen as runtime/paths.c does (rt_paths_init runs later): LARECOMP_DATA_ROOT, the program's own folder in dev mode
 // (the starting folder has extracted/; in an AppImage, that starting folder), else data_dir.
 const char *plat_log_path(void) { return log_path(); }
@@ -65,7 +65,7 @@ void plat_fatal_notice(void) {
     const char *path = log_path();
     if (!path[0] || log_stderr_elsewhere()) return;  // (a terminal shows it)
     fflush(stderr);
-    char text[1200] = "NovaRecomp stopped because of an error.";
+    char text[1200] = "Nova stopped because of an error.";
     FILE *f = fopen(path, "rb");
     if (f) {
         static char tail[16384];
@@ -81,11 +81,11 @@ void plat_fatal_notice(void) {
         if (line) {
             char *end = strchr(line, '\n');
             if (end) *end = 0;
-            snprintf(text, sizeof text, "NovaRecomp stopped because of an error:\n\n%.600s", line);
+            snprintf(text, sizeof text, "Nova stopped because of an error:\n\n%.600s", line);
 #ifdef __linux__
             if (strstr(line, "Vulkan") || strstr(line, "VK_") || strstr(line, "vk")) {
                 size_t l = strlen(text);
-                snprintf(text + l, sizeof text - l, "\n\nNovaRecomp needs a graphics driver with Vulkan 1.3 (Mesa "
+                snprintf(text + l, sizeof text - l, "\n\nNova needs a graphics driver with Vulkan 1.3 (Mesa "
                          "RADV / ANV, or NVIDIA's): update your distribution's graphics drivers.");
             }
 #endif
@@ -93,7 +93,7 @@ void plat_fatal_notice(void) {
     }
     size_t l = strlen(text);
     snprintf(text + l, sizeof text - l, "\n\nDetails: %s", path);
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "NovaRecomp", text, NULL);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Nova", text, NULL);
 }
 
 // ---- process

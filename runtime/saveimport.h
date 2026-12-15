@@ -1,5 +1,5 @@
 // Saves from elsewhere: a game's save as the Switch emulators keep it - Ryujinx, yuzu and the projects that carried it on -
-// or a folder of its files (a backup made on a Switch, a portable emulator's), copied into NovaRecomp's save folder
+// or a folder of its files (a backup made on a Switch, a portable emulator's), copied into Nova's save folder
 // (user/save/<game>/save_0: runtime/services/fs.c). From the start screen: no game is running then.
 #pragma once
 #include <stdbool.h>
@@ -23,7 +23,7 @@ typedef struct {
 int saves_find(int game, FoundSave *out, int max);
 // A folder picked by the player: the game's save in it, if there is one
 bool saves_from_folder(int game, const char *dir, FoundSave *out);
-// Copies s in as NovaRecomp's save. The current one, if any, is moved aside first to save_0.before-import-<date and time>
+// Copies s in as Nova's save. The current one, if any, is moved aside first to save_0.before-import-<date and time>
 // beside it (its path into backup, "" = there was none). false: nothing changed (why in msg).
 bool saves_import(const FoundSave *s, char *backup, size_t backup_cap, char *msg, size_t msg_cap);
 

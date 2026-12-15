@@ -1,19 +1,19 @@
 #!/bin/bash
 # tools/android/deploy.sh [game folder] [--no-game] [--launch] [--log]: puts the APK, the game code library and the
 # game files on the Android device (or emulator) adb sees, in the app's folder on the shared storage
-# (/sdcard/Android/data/io.github.novarecomp/files: the data root, runtime/platform/linux.c), as the start screen's
+# (/sdcard/Android/data/io.github.nova/files: the data root, runtime/platform/linux.c), as the start screen's
 # setup does on a PC:
 #   extracted/exefs, extracted/romfs   from the game folder: a folder holding exefs and romfs - by default this
 #                                      checkout's private/game, or the PC / Mac / Linux version's own extracted/
 #   extracted/novagame.so(.id)        the game code library: next to this script (a test kit), else
 #                                      make PLATFORM=android build/android/build/novagame.so
-# The APK: next to this script, else the newest build/android/NovaRecomp-*-android.apk (tools/android/apk.sh).
+# The APK: next to this script, else the newest build/android/Nova-*-android.apk (tools/android/apk.sh).
 # --no-game: the APK and library only (adb push skips unchanged files anyway). --launch: start the app; --log: then
-# follow the runtime's log (novarecomp.log) and the app's logcat, and save both next to this script.
+# follow the runtime's log (nova.log) and the app's logcat, and save both next to this script.
 # bash 3.2 (macOS) compatible.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-PKG=io.github.novarecomp
+PKG=io.github.nova
 ROOT=/sdcard/Android/data/$PKG/files
 GAME= NOGAME= LAUNCH= LOG=
 for a in "$@"; do case $a in --no-game) NOGAME=1 ;; --launch) LAUNCH=1 ;; --log) LAUNCH=1 LOG=1 ;; *) GAME=$a ;; esac; done
@@ -27,9 +27,9 @@ ADB=${ADB:-$(first ${REPO:+"$REPO/build/android/sdk/platform-tools/adb"} ${REPO:
 [ -n "$ADB" ] || { echo "adb not found: install Android Studio (or the SDK platform-tools), or set ADB=<path>"; exit 1; }
 "$ADB" get-state >/dev/null 2>&1 || { echo "no Android device or emulator running ($ADB devices)"; exit 1; }
 
-APK=$(first "$(ls -t "$HERE"/NovaRecomp-*-android.apk 2>/dev/null | head -1)" \
-    ${REPO:+"$(ls -t "$REPO"/build/android/NovaRecomp-*-android.apk 2>/dev/null | head -1)"})
-[ -n "$APK" ] || { echo "no NovaRecomp-*-android.apk (tools/android/apk.sh)"; exit 1; }
+APK=$(first "$(ls -t "$HERE"/Nova-*-android.apk 2>/dev/null | head -1)" \
+    ${REPO:+"$(ls -t "$REPO"/build/android/Nova-*-android.apk 2>/dev/null | head -1)"})
+[ -n "$APK" ] || { echo "no Nova-*-android.apk (tools/android/apk.sh)"; exit 1; }
 LIB=$(first "$HERE/novagame.so")
 if [ -z "$LIB" ] && [ -n "$REPO" ]; then
     (cd "$REPO" && make PLATFORM=android -j"$(getconf _NPROCESSORS_ONLN)" build/android/build/novagame.so)
@@ -37,8 +37,8 @@ if [ -z "$LIB" ] && [ -n "$REPO" ]; then
 fi
 [ -n "$LIB" ] && [ -f "$LIB.id" ] || { echo "no game code library (novagame.so + novagame.so.id)"; exit 1; }
 if [ -z "$GAME" ]; then
-    GAME=$(first ${REPO:+"$REPO/private/game"} "$HOME/Library/Application Support/io.github.novarecomp/extracted" \
-        "${XDG_DATA_HOME:-$HOME/.local/share}/novarecomp/extracted")
+    GAME=$(first ${REPO:+"$REPO/private/game"} "$HOME/Library/Application Support/io.github.nova/extracted" \
+        "${XDG_DATA_HOME:-$HOME/.local/share}/nova/extracted")
 fi
 
 echo "installing $(basename "$APK")"
@@ -60,11 +60,11 @@ if [ -n "$LAUNCH" ]; then
     echo "started"
 fi
 if [ -n "$LOG" ]; then
-    echo "following the log for 60 s (saved as novarecomp.log and logcat.txt next to this script)"
+    echo "following the log for 60 s (saved as nova.log and logcat.txt next to this script)"
     sleep 60
-    "$ADB" shell cat "$ROOT/novarecomp.log" > "$HERE/novarecomp.log" 2>/dev/null || true
+    "$ADB" shell cat "$ROOT/nova.log" > "$HERE/nova.log" 2>/dev/null || true
     "$ADB" logcat -d > "$HERE/logcat.txt" 2>/dev/null || true
-    tail -30 "$HERE/novarecomp.log"
+    tail -30 "$HERE/nova.log"
     echo "--- logcat (errors) ---"
     grep -E " [EF] |FATAL|SIGSEGV|libc  |DEBUG   " "$HERE/logcat.txt" | tail -30 || true
 fi

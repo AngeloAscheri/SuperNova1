@@ -1,4 +1,4 @@
-package io.github.novarecomp;
+package io.github.nova;
 
 import org.libsdl.app.SDLActivity;
 

@@ -231,10 +231,10 @@ void plat_thread_perf_core(int role) {
 }
 
 // ---- process
-// The session log (runtime/log.c): every start writes user\logs\novarecomp_<date>_<time>.log next to the exe
-// (LARECOMP_DATA_ROOT: in that folder instead), the newest 10 kept, whether NovaRecomp was started from Steam,
+// The session log (runtime/log.c): every start writes user\logs\nova_<date>_<time>.log next to the exe
+// (LARECOMP_DATA_ROOT: in that folder instead), the newest 10 kept, whether Nova was started from Steam,
 // RecompLauncher, a console or with its output redirected - those still get every line, as before. (Until 2026-11-29:
-// novarecomp.log next to the exe and novarecomp.previous.log the run before - both join the others at the first start.)
+// nova.log next to the exe and nova.previous.log the run before - both join the others at the first start.)
 // Release builds are GUI-subsystem executables (no console window): a fatal error shows a message box
 // (plat_fatal_notice) instead of vanishing.
 const char *plat_log_path(void) { return log_path(); }
@@ -260,8 +260,8 @@ static void log_to_file(void) {
 static void require_cpu(void) {
     __builtin_cpu_init();
     if (__builtin_cpu_supports("sse4.2") && __builtin_cpu_supports("popcnt") && __builtin_cpu_supports("ssse3")) return;
-    MessageBoxA(NULL, "NovaRecomp needs a CPU with SSE4.2 (Intel Nehalem / 2008 or newer, AMD Bulldozer / 2011 or newer).",
-                "NovaRecomp", MB_ICONERROR | MB_OK);
+    MessageBoxA(NULL, "Nova needs a CPU with SSE4.2 (Intel Nehalem / 2008 or newer, AMD Bulldozer / 2011 or newer).",
+                "Nova", MB_ICONERROR | MB_OK);
     ExitProcess(1);
 }
 
@@ -271,7 +271,7 @@ void plat_fatal_notice(void) {
     if (!path[0]) return;
     if (log_stderr_elsewhere() && !getenv("RECOMPLAUNCHER")) return;  // (a console, a script's file: they show it)
     fflush(stderr);
-    char text[1024] = "NovaRecomp stopped because of an error.";
+    char text[1024] = "Nova stopped because of an error.";
     FILE *f = fopen(path, "rb");
     if (f) {
         static char tail[16384];
@@ -287,7 +287,7 @@ void plat_fatal_notice(void) {
         if (line) {
             char *end = strchr(line, '\n');
             if (end) *end = 0;
-            snprintf(text, sizeof text, "NovaRecomp stopped because of an error:\n\n%.600s", line);
+            snprintf(text, sizeof text, "Nova stopped because of an error:\n\n%.600s", line);
             // (the driver advice is for the start, when no Vulkan device or instance could be made)
             size_t l = strlen(text);
             if (strstr(line, "device lost") || strstr(line, "DEVICE_LOST"))
@@ -296,18 +296,18 @@ void plat_fatal_notice(void) {
                          "GPU driver can help.");
             else if (strstr(line, "vkCreateInstance") || strstr(line, "Vulkan 1.3") || strstr(line, "vkCreateDevice") ||
                      strstr(line, "no Vulkan device"))
-                snprintf(text + l, sizeof text - l, "\n\nNovaRecomp needs a graphics driver with Vulkan 1.3: install the "
+                snprintf(text + l, sizeof text - l, "\n\nNova needs a graphics driver with Vulkan 1.3: install the "
                          "latest driver for your GPU (NVIDIA, AMD or Intel).");
         }
     }
     size_t l = strlen(text);
     snprintf(text + l, sizeof text - l, "\n\nDetails: %s", path);
-    MessageBoxA(NULL, text, "NovaRecomp", MB_ICONERROR | MB_OK);
+    MessageBoxA(NULL, text, "Nova", MB_ICONERROR | MB_OK);
 }
 
 // Windows' accessibility shortcuts - Shift pressed five times (Sticky Keys), right Shift held 8 s (Filter Keys), Num
 // Lock held 5 s (Toggle Keys) - stop the game with a question box: Shift is a binding (Left Shift locks on in the
-// Keyboard only layout). As Microsoft advises for games ("Disabling Shortcut Keys in Games"): while NovaRecomp runs the
+// Keyboard only layout). As Microsoft advises for games ("Disabling Shortcut Keys in Games"): while Nova runs the
 // shortcuts are off, unless the feature itself is on (then they're left alone), and they're put back as it ends. For
 // this session only, not the Windows profile (no SPIF_UPDATEINIFILE: a crash leaves them off until Windows signs out).
 // A process this one starts in its place (plat_exec) gets the flags as they were through NOVA_ACCESS_KEYS.
@@ -330,7 +330,7 @@ static void access_keys_off(void) {
         !SystemParametersInfoA(SPI_GETTOGGLEKEYS, sizeof g_toggle, &g_toggle, 0) ||
         !SystemParametersInfoA(SPI_GETFILTERKEYS, sizeof g_filter, &g_filter, 0))
         return;
-    unsigned long sk, tk, fk;  // (started by an earlier NovaRecomp process: its flags were the ones from before)
+    unsigned long sk, tk, fk;  // (started by an earlier Nova process: its flags were the ones from before)
     const char *was = getenv("NOVA_ACCESS_KEYS");
     if (was && sscanf(was, "%lx,%lx,%lx", &sk, &tk, &fk) == 3)
         g_sticky.dwFlags = (DWORD)sk, g_toggle.dwFlags = (DWORD)tk, g_filter.dwFlags = (DWORD)fk;
@@ -352,7 +352,7 @@ static void access_keys_off(void) {
     SystemParametersInfoA(SPI_SETTOGGLEKEYS, sizeof t, &t, 0);
     SystemParametersInfoA(SPI_SETFILTERKEYS, sizeof f, &f, 0);
     atexit(access_keys_restore);  // (and plat_terminate: the quick exit skips the handlers registered before it)
-    fprintf(stderr, "[input] Windows' Sticky Keys / Filter Keys / Toggle Keys shortcuts off while NovaRecomp runs\n");
+    fprintf(stderr, "[input] Windows' Sticky Keys / Filter Keys / Toggle Keys shortcuts off while Nova runs\n");
 }
 
 void plat_init(void) {
@@ -459,7 +459,7 @@ void plat_print_backtrace(void) {
         const char *s = plat_symbol(pc, &off);
         if (!s) s = rt_host_fn_name(pc, &off);
         if (s) fprintf(stderr, "  #%-2d %016llx %s+%llx\n", i, (unsigned long long)pc, s, (unsigned long long)off);
-        else fprintf(stderr, "  #%-2d %016llx novarecomp+%llx\n", i, (unsigned long long)pc,
+        else fprintf(stderr, "  #%-2d %016llx nova+%llx\n", i, (unsigned long long)pc,
                      (unsigned long long)(pc - exe));
     }
 }

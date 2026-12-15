@@ -1,5 +1,5 @@
 // Control remapping (runtime/hle/bindings.c): which controller button or key drives each Switch input. Edited from the
-// menu's Buttons page (runtime/ui/menu.mm), saved in novarecomp.ini.
+// menu's Buttons page (runtime/ui/menu.mm), saved in nova.ini.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -40,9 +40,9 @@ int bind_face(uint32_t which, int host);
 const char *bind_input_name(int slot);         // "A", "D-pad Up", "Left stick Up"
 const char *bind_input_action(int slot);       // what Galaxy does with it ("Jump, confirm, grab"), or ""
 const char *bind_pad_label(int host);          // a controller binding in the words of the controller connected, or of the "Buttons shown" chosen
-const char *bind_key_label(int host);          // a key or mouse button, as novarecomp.ini has it
+const char *bind_key_label(int host);          // a key or mouse button, as nova.ini has it
 int bind_key_from_name(const char *name);      // ... and back (0: unknown)
-int bind_pad_from_name(const char *name);      // "south", "ltrigger" ... (novarecomp.ini) -> PADB value, -1: unknown
+int bind_pad_from_name(const char *name);      // "south", "ltrigger" ... (nova.ini) -> PADB value, -1: unknown
 void bind_reset(int dev);
 
 // "Choose a binding, then press": the next button or key is taken, BIND_CAPTURE_MS without one or Escape ends it. An input
@@ -54,7 +54,7 @@ bool bind_capture_event(const SDL_Event *e);  // (the event thread, before anyth
 // Last change for the menu: 0 none, 1 set, 2 swapped (with *other), 3 canceled, 4 timed out, 5 reset; *serial bumps
 int bind_last_result(int *dev, int *slot, int *other, int *serial);
 
-// novarecomp.ini: bind_pad_<input> / bind_key_<input>, only those that differ from the defaults
+// nova.ini: bind_pad_<input> / bind_key_<input>, only those that differ from the defaults
 bool bind_settings_load(const char *key, const char *val);
 void bind_settings_save(void (*put)(void *ctx, const char *fmt, ...), void *ctx);
 

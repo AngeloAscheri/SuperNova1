@@ -99,7 +99,7 @@ void ach_award(int g, int i, const char *why) {
     file_path(g, path, sizeof path);
     FILE *f = fopen(path, "ab");
     if (f) {
-        if (ftell(f) == 0) fputs("# NovaRecomp: the achievements earned, and when (Unix time). Delete a line to earn it again.\n", f);
+        if (ftell(f) == 0) fputs("# Nova: the achievements earned, and when (Unix time). Delete a line to earn it again.\n", f);
         fprintf(f, "%s %lld\n", list(g, &(int){0})[i].info.id, (long long)now);
         if (fclose(f)) g_file_bad[g] = true;
     } else g_file_bad[g] = true;

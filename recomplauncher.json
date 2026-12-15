@@ -1,8 +1,8 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "NovaRecomp",
-  "repo": "gminustwo/novarecomp",
+  "name": "Nova",
+  "repo": "gminustwo/nova",
   "inputs": [
     {
       "id": "base",
@@ -17,23 +17,23 @@
   ],
   "prepare": {
     "program": [
-      "novarecomp.exe",
-      "NovaRecomp.AppImage"
+      "nova.exe",
+      "Nova.AppImage"
     ],
     "args": [
       "--prepare",
       "--game={input:base}",
-      "--done={data}/novarecomp.prepared"
+      "--done={data}/nova.prepared"
     ],
     "label": "Preparing Super Mario Galaxy",
     "done": [
-      "{data}/novarecomp.prepared"
+      "{data}/nova.prepared"
     ]
   },
   "start": {
     "program": [
-      "novarecomp.exe",
-      "NovaRecomp.AppImage"
+      "nova.exe",
+      "Nova.AppImage"
     ],
     "args": []
   },
@@ -43,11 +43,11 @@
       "format": "ini",
       "file": [
         {
-          "path": "{install}/user/novarecomp.ini",
-          "if": "{install}/novarecomp.exe"
+          "path": "{install}/user/nova.ini",
+          "if": "{install}/nova.exe"
         },
         {
-          "path": "{local}/novarecomp/user/novarecomp.ini"
+          "path": "{local}/nova/user/nova.ini"
         }
       ]
     }

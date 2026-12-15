@@ -1,4 +1,4 @@
-# Building NovaRecomp on Windows (x86-64)
+# Building Nova on Windows (x86-64)
 
 Super Mario Galaxy and Super Mario Galaxy 2 (the Nintendo Switch versions, both v1.2.0), recompiled to run as a PC
 program. You need your own copies of the games: nothing of them is in this repository.
@@ -22,12 +22,12 @@ From an MSYS2 UCRT64 shell, or Git Bash with MSYS2 first on PATH:
 
     export PATH="/c/msys64/ucrt64/bin:/c/msys64/usr/bin:$PATH"
     make gen        # once, and after changes to tools/: both games' code to C, from extracted/<game>/exefs (half a minute)
-    make -j         # -> build/novarecomp.exe, build/smg1/novagame.dll and build/smg2/novagame.dll
+    make -j         # -> build/nova.exe, build/smg1/novagame.dll and build/smg2/novagame.dll
 
 ## Run
 From a shell with `C:\msys64\ucrt64\bin` on PATH, in the repo root:
 
-    LARECOMP_GAME=smg1 build/novarecomp.exe --play      # smg2: Super Mario Galaxy 2
+    LARECOMP_GAME=smg1 build/nova.exe --play      # smg2: Super Mario Galaxy 2
 
 The first start builds the game's 4500 to 6000 graphics pipelines (about half a minute); later ones take them from
 `cache/`. Saves are in `user/save/<game>`, logs in `user/logs`.

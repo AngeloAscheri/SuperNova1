@@ -1,4 +1,4 @@
-# NovaRecomp on Linux (x86-64)
+# Nova on Linux (x86-64)
 
 The x86-64 AppImage is built in an Ubuntu 22.04 container (from Windows, in WSL2). Linux and the Steam Deck haven't had the
 testing Windows has: reports are welcome.
@@ -6,8 +6,8 @@ testing Windows has: reports are welcome.
 ## Steam Deck
 Set it up once in Desktop Mode, then play from Game Mode:
 
-1. In Desktop Mode, copy `NovaRecomp-<version>-linux-x86_64.AppImage` into a folder of its own in your home folder (e.g.
-   `~/Games/NovaRecomp/`) and make it executable: in Dolphin, right-click it -> Properties -> Permissions -> "Is
+1. In Desktop Mode, copy `Nova-<version>-linux-x86_64.AppImage` into a folder of its own in your home folder (e.g.
+   `~/Games/Nova/`) and make it executable: in Dolphin, right-click it -> Properties -> Permissions -> "Is
    executable" (or `chmod +x` in Konsole).
 2. Copy your own game files (the folder with `exefs` and `romfs` in it) onto the Deck or its SD card.
 3. Start the AppImage, pick a game and choose **Set up**. It copies the game files into `extracted/` next to the AppImage and
@@ -15,21 +15,21 @@ Set it up once in Desktop Mode, then play from Game Mode:
 4. Add it to Steam: Steam (desktop) -> Games -> Add a Non-Steam Game to My Library -> Browse, set the file type to "All
    Files", pick the AppImage. It then shows up in Game Mode.
 5. In Game Mode the Deck's controls arrive as Steam's Xbox controller. Back + Start (the two small buttons above the sticks)
-   opens NovaRecomp's menu. The Deck's own gyro moves the Star Pointer and steers, as a Joy-Con's does.
+   opens Nova's menu. The Deck's own gyro moves the Star Pointer and steers, as a Joy-Con's does.
 
-Everything NovaRecomp writes stays in the AppImage's folder: to keep the game files on the SD card, put the AppImage in a
+Everything Nova writes stays in the AppImage's folder: to keep the game files on the SD card, put the AppImage in a
 folder there before the setup. The folder picker is a desktop dialog, which is why the setup is done in Desktop Mode.
 
 ## Running the AppImage
-    chmod +x NovaRecomp-<version>-linux-x86_64.AppImage
-    ./NovaRecomp-<version>-linux-x86_64.AppImage
+    chmod +x Nova-<version>-linux-x86_64.AppImage
+    ./Nova-<version>-linux-x86_64.AppImage
 
 It needs a distribution with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36, Arch ...), a Vulkan 1.1 driver or newer
 and a processor with SSE4.2; with AVX2 the game code is built to run faster.
 
 Everything the app writes lives in the folder the AppImage is in: the game files (`extracted/`), caches, mods, and in `user/`
 saves, settings and a log for each session. Where that folder can't be written (an AppImage in `/opt`) it's
-`~/.local/share/novarecomp` (`$XDG_DATA_HOME/novarecomp`) instead; the log's `[paths] data:` line says which. `LARECOMP_DATA_ROOT=<dir>`
+`~/.local/share/nova` (`$XDG_DATA_HOME/nova`) instead; the log's `[paths] data:` line says which. `LARECOMP_DATA_ROOT=<dir>`
 uses another folder.
 
 For SDL's own controller drivers (rumble, lights and gyro on PlayStation and Switch controllers) `/dev/hidraw*` has to be
@@ -49,14 +49,14 @@ Then from the repo root, with each game's extracted `exefs` and `romfs` in `extr
 
     python3 -m venv tools/venv && tools/venv/bin/pip install lz4 capstone unicorn
     make gen        # once, and after changes to tools/: the games' code to C
-    make -j         # -> build/novarecomp and the games' code, build/<game>/novagame.so
+    make -j         # -> build/nova and the games' code, build/<game>/novagame.so
 
-Run `./build/novarecomp` from the repo root: with `extracted/` there it uses that folder for everything.
+Run `./build/nova` from the repo root: with `extracted/` there it uses that folder for everything.
 
 ## The AppImage
 Needs podman:
 
-    make appimage   # -> build/dist/NovaRecomp-<version>-linux-x86_64.AppImage
+    make appimage   # -> build/dist/Nova-<version>-linux-x86_64.AppImage
 
 Everything is built in the container (`tools/linux/Containerfile`): SDL3, an LGPL FFmpeg with only the movies' codecs, and
 shaderc from pinned sources (`tools/linux/build_deps.sh`), the game code generator (`tools/linux/gen_helper.sh`, PyInstaller),

@@ -195,10 +195,10 @@ static Page buttons(bool) {
     };
     p.rows.push_back(heading("Controller"));
     for (int s : pad) p.rows.push_back(row(BIND_DEV_PAD, s));
-    p.rows.push_back(action("The controller's as they were", "All its buttons back to where NovaRecomp has them.", [] { bind_reset(BIND_DEV_PAD), changed(); }));
+    p.rows.push_back(action("The controller's as they were", "All its buttons back to where Nova has them.", [] { bind_reset(BIND_DEV_PAD), changed(); }));
     p.rows.push_back(heading("Keyboard and mouse"));
     for (int s : keys) p.rows.push_back(row(BIND_DEV_KEY, s));
-    p.rows.push_back(action("The keyboard's as they were", "All its keys back to where NovaRecomp has them.", [] { bind_reset(BIND_DEV_KEY), changed(); }));
+    p.rows.push_back(action("The keyboard's as they were", "All its keys back to where Nova has them.", [] { bind_reset(BIND_DEV_KEY), changed(); }));
     return p;
 }
 static Page sound(bool) {
@@ -219,11 +219,11 @@ static Page game_page(bool in_game) {
     p.rows.push_back(choice("Fast-forward", ("How fast the game runs while F4 is held, or " + on_pad + " on a controller. " + bind_pad_label(g_bind_pad[BIND_PLUS]) + ", or " +
                                              bind_key_label(g_bind_key[BIND_PLUS]) + " on the keyboard, skips a cutscene.").c_str(),
                             {"2 times", "3 times", "4 times"}, [] { return g_settings.fast_forward - 2; }, [](int i) { g_settings.fast_forward = i + 2; }));
-    if (!in_game) p.rows.push_back(toggle("Look for updates", "The start screen asks GitHub for a newer NovaRecomp.", &g_settings.check_updates));
+    if (!in_game) p.rows.push_back(toggle("Look for updates", "The start screen asks GitHub for a newer Nova.", &g_settings.check_updates));
     if (in_game) {
         p.rows.push_back(heading("Leave"));
         p.rows.push_back(action("Back to the start screen", "Ends the game. It keeps what it last saved; anything since then is lost.", [] { want_restart = 1; }));
-        p.rows.push_back(action("Quit", "Closes NovaRecomp. The game keeps what it last saved; anything since then is lost.", [] { want_restart = 2; }));
+        p.rows.push_back(action("Quit", "Closes Nova. The game keeps what it last saved; anything since then is lost.", [] { want_restart = 2; }));
     }
     return p;
 }
@@ -289,7 +289,7 @@ static Page files(void) {
         r.id = s.dir;
         r.name = std::string(game_names[s.game]) + ", " + (strcmp(s.from, "Backup") ? std::string("from ") + s.from : std::string("your earlier save")) +
                  (s.user[0] ? std::string(" (") + s.user + ")" : "");
-        r.help = !files_note.empty() ? files_note : "Copies this save into NovaRecomp. The one you have now is kept as a backup.";
+        r.help = !files_note.empty() ? files_note : "Copies this save into Nova. The one you have now is kept as a backup.";
         r.value = [s, w = std::string(when)] { return armed == s.dir ? std::string("OK again: use it") : w; };
         r.choose = [s] { if (armed == s.dir) import(s); else armed = s.dir, files_note.clear(); };
         p.rows.push_back(r);
