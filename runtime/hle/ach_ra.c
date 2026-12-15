@@ -90,6 +90,27 @@ void ach_ra_frame(void) {
         }
         LOG("[achievement] the Wii view: stage \"%s\", Mario %s at %.0f %.0f %.0f\n", stage, q ? "(there)" : "(none)", xyz[0], xyz[1], xyz[2]);
     }
+    if (trace && frames % 600 == 0 && g == 1) {  // (Galaxy 2: what the Wii view answers through the set's own chains)
+        uint8_t b[16];
+#define BE32(a) (ach_wii_read((a), b, 4, NULL), (uint32_t)b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3])
+        const uint32_t user = BE32(0xa76730) & 0x1fffffff, rec = BE32(user + 0x64) & 0x1fffffff, sky = BE32(rec + 15 * 4) & 0x1fffffff;
+        uint32_t p = BE32(0x7d0e1c);
+        const uint32_t chain[] = {0x1c0, 0x1c, 0x14, 0x4c, 0x20};
+        for (size_t i = 0; i < 5 && p; i++) p = BE32((p & 0x1fffffff) + chain[i]);
+        const uint32_t m = p & 0x1fffffff;
+        float xyz[3];
+        for (int i = 0; i < 3; i++) { const uint32_t v = BE32(m - 0x48 + 4 * (uint32_t)i); memcpy(&xyz[i], &v, 4); }
+        ach_wii_read(m + 0xec, b, 2, NULL);
+        const unsigned mode = (unsigned)b[0] << 8 | b[1];
+        ach_wii_read(sky + 0x38, b, 1, NULL);
+        const unsigned sky1 = b[0];
+        ach_wii_read(0xa770a7, b, 1, NULL);
+        LOG("[achievement] the Wii view: world %u galaxy %u star %d, coins %u purple %u time %u misses %u, lives %u, Mario %s at %.0f %.0f %.0f "
+            "health %u mode %u, Sky Station star 1 %u\n",
+            b[0], BE32(0xa755f8), (int)BE32(0xa75cf4), BE32(0xa75d00), BE32(0xa75d08), BE32(0xa75d10), BE32(0xa75d1c), BE32(user + 0x1d70) >> 16,
+            m ? "(there)" : "(none)", xyz[0], xyz[1], xyz[2], BE32(m + 0xa4), mode, sky1);
+#undef BE32
+    }
     if (trace) {
         static struct { uint32_t id; int state; } was[64];
         for (int i = 0, k = 0; i < ach_count(g) && k < 64; i++) {

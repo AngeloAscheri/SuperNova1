@@ -32,6 +32,7 @@ typedef struct {
     uint32_t jump0, spin0, crouch0;
 } GxRun;
 const GxRun *gx_run(void);  // the run now (NULL: in none)
+uint64_t gx_run_record(void);  // the game's record of the stage being played (Galaxy 2: PlayResultInStageHolder)
 int gx_run_coins(void), gx_run_bits(void), gx_run_purple(void);
 // A star collected, again too: what the run was like then
 typedef struct {

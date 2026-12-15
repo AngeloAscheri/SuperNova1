@@ -325,6 +325,17 @@ static const Ach k_smg2[] = {
     C2("starshine_coins", "Beach Budget", "Collect 112 or more coins in one run in Starshine Beach Galaxy.", CHALLENGES, 10, 562738, K_LIVE, "TropicalResortGalaxy", L_COINS, 112),
     C2("gauntlet_coins", "Gauntlet Gold", "Collect 48 or more coins in one run in Bowser's Gravity Gauntlet.", CHALLENGES, 5, 562742, K_LIVE, "VsKoopaGravityGalaxy", L_COINS, 48),
     C2("bonus_pair", "Double Up", "Earn a life from 100 Star Bits and another from 100 coins in the same run.", CHALLENGES, 5, 561562, K_LIVE, NULL, L_BONUS_PAIR, 100),
+    // As the set writes them (ach_ra.c): known once logged in to RetroAchievements
+    C2("passengers_8", "All Aboard", "Bring 8 passengers on board Starship Mario.", STARS, 3, 561651, K_RA, NULL, 0, 0),
+    C2("passengers_15", "Full Starship", "Bring 15 passengers on board Starship Mario.", STARS, 5, 561652, K_RA, NULL, 0, 0),
+    C2("supermassive_lives", "Ten-Up", "Earn 10 extra lives in a row in Supermassive Galaxy.", CHALLENGES, 3, 561852, K_RA, NULL, 0, 0),
+    C2("sandy_1ups", "Against the Sand", "Take the three 1-Up Mushrooms at the end of the first planet of Sailing the Sandy Seas in Slipsand Galaxy.", CHALLENGES, 5, 561853, K_RA, NULL, 0, 0),
+    C2("trunk_no_purple", "No Purple, Please", "Reach the end of the slide in Tall Trunk's Purple Coins without one purple coin.", CHALLENGES, 10, 562063, K_RA, NULL, 0, 0),
+    C2("pikante_cloud", "Cool Head", "Take the star of Prince Pikante's Peppery Mood in Shiverburn Galaxy as Cloud Mario.", CHALLENGES, 5, 562745, K_RA, NULL, 0, 0),
+    C2("rainbow_purple", "Over the Rainbow", "Gather all 110 purple coins in Purple Coins on the Rainbow Road in Rolling Coaster Galaxy.", CHALLENGES, 10, 562763, K_RA, NULL, 0, 0),
+    C2("pipe_room", "Bonus Room Sweep", "Take every coin in a Warp Pipe bonus room and earn three extra lives.", CHALLENGES, 3, 561564, K_RA, NULL, 0, 0),
+    C2("throwback_1ups", "No Teleporter Needed", "Clear the teleporter gauntlet in Throwback Galaxy and take its three 1-Up Mushrooms without going into the teleporter.", CHALLENGES, 3, 562757, K_RA, NULL, 0, 0),
+    C2("generator_no_yoshi", "Solo Assault", "Take the Grand Star of Bowser's Fortified Fortress in Bowser's Galaxy Generator without Yoshi.", CHALLENGES, 10, 562761, K_RA, NULL, 0, 0),
 };
 static const RunRule k_rules2[] = {
     {60, -1, 0, 0, 0, 0, 0, 0, 0x0, -1, 0, -1, 0, W_ANY},  // shake_fast
