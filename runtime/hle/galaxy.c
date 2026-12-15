@@ -261,7 +261,7 @@ void galaxy_track(void) {
     }
     if (getenv("LARECOMP_ACH_CATS") && R.frames == 1200) {  // (test) the scene's movement lists: each category's actors' names
         const Layout *l = L();
-        const uint64_t scene = at(at(at(l->system) + 0x48) + l->scene_off), moves = at(at(scene + 0x10) + 0x10), cats = at(moves);
+        const uint64_t scene = at(at(at(l->system) + 0x48) + l->scene_off), moves = at(at(scene + 0x10) + (getenv("LARECOMP_ACH_CALC") ? 0x18 : 0x10)), cats = at(moves);
         char line[4000];
         int k = 0;
         for (int i = 0; i < 24 && cats; i++) k += snprintf(line + k, sizeof line - (size_t)k, " %08x", w(cats + (uint64_t)i * 4));
@@ -271,7 +271,7 @@ void galaxy_track(void) {
             const uint64_t arr = q(cats + (uint64_t)c * (uint64_t)stride);
             const uint32_t n = w(cats + (uint64_t)c * (uint64_t)stride + 0x10);
             k = 0;
-            for (uint32_t i = 0; i < n && i < (c >= 42 && c <= 44 ? 40u : 6u) && arr; i++) {
+            for (uint32_t i = 0; i < n && i < (c >= 42 && c <= 44 ? 40u : 8u) && arr; i++) {
                 const uint64_t o = arr ? q(arr + i * 8) : 0, nm = o ? q(o + 8) : 0;
                 if (nm && nm >= GUEST_LO && nm < GUEST_HI) k += snprintf(line + k, sizeof line - (size_t)k, " [%s]", (const char *)(uintptr_t)nm);
                 else k += snprintf(line + k, sizeof line - (size_t)k, " [%#llx: %llx %llx %llx]", (unsigned long long)o, (unsigned long long)(o ? q(o) : 0),
