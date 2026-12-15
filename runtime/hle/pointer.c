@@ -58,6 +58,13 @@ static float g_add[2];  // what the stick has added
 static void rt_pointer_update(Cpu *c) {
     uint64_t st = c->x[1];
     g_update(c);
+    extern bool yoshi_aim_hides_pointer(void);  // runtime/hle/yoshi_aim.c: Yoshi's tongue aims by itself, no pointer then
+    if (yoshi_aim_hides_pointer()) {
+        *(uint8_t *)(uintptr_t)(st + S_SENSOR) = 0;
+        wrf(st + S_X, 0), wrf(st + S_Y, 0);
+        g_add[0] = g_add[1] = 0;
+        return;
+    }
     static uint64_t last_ns;
     uint64_t now = plat_now_ns();
     float dt = last_ns ? (float)((double)(now - last_ns) * 1e-9) : 0;

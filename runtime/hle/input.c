@@ -547,6 +547,8 @@ static int32_t clamp_axis(int32_t v) { return v > 32767 ? 32767 : v < -32767 ? -
 // NpadFullKeyState / NpadHandheldState / NpadJoy*State: {int64 sampling, u64 buttons, left {x, y}, right {x, y}, u32 attributes}
 static _Atomic uint32_t g_presses[12];
 uint32_t input_presses(int button) { return button >= 0 && button < 12 ? g_presses[button] : 0; }  // (BIND_A ... BIND_MINUS)
+static _Atomic uint64_t g_buttons;
+uint64_t input_buttons(void) { return g_buttons; }  // (the buttons the game read last: runtime/hle/yoshi_aim.c)
 static void fill_state(Cpu *c) {
     uint8_t *out = (uint8_t *)(uintptr_t)c->x[0];
     const uint32_t id = *(uint32_t *)(uintptr_t)c->x[1];
@@ -572,7 +574,8 @@ static void fill_state(Cpu *c) {
     // Stick pointer (runtime/hle/pointer.c): R held, the left stick moves the Star Pointer and Mario stands still. R puts
     // the pointer back in the middle for as long as the game sees it held, so it's held back, but for a moment: as it's
     // pressed with a gyro moving the pointer (as on the Switch), else as it's let go, if the stick wasn't used meanwhile.
-    if (g_settings.stick_pointer) {
+    extern bool yoshi_aim_hides_pointer(void);  // (runtime/hle/yoshi_aim.c: no pointer to move while Yoshi's ridden)
+    if (g_settings.stick_pointer && !yoshi_aim_hides_pointer()) {
         static bool held_r, used;
         static int pulse;  // (reads left that the game sees R)
         const bool r = !menu && (b & BIT(BIND_R));
@@ -595,6 +598,7 @@ static void fill_state(Cpu *c) {
         if (s[i * 2 + 1] < -16000) b |= BIT(19 + i * 4);
     }
     *(uint64_t *)(out + 8) = b;
+    g_buttons = b;
     {   // (each button's presses as the game sees them: runtime/hle/galaxy.c counts jumps and spins in a run)
         static uint64_t was;
         const uint64_t rise = b & ~was;
