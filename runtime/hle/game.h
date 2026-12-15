@@ -13,3 +13,5 @@ typedef struct {
 const GameInfo *game_info(void);
 bool game_select(const char *id);  // "smg1" / "smg2" (before the boot); false: neither
 int game_tilts(void);  // the stage has something steered by tilting the controller
+// What's running: the scene ("Game" ...), the stage ("EggStarGalaxy", "FileSelect" ...) and the star chosen. False: not known yet
+bool game_where(char scene[33], char stage[33], int *scenario);

@@ -19,6 +19,10 @@ bool event(const SDL_Event *e);
 void press(Key k);       // (tests, and the keys above)
 bool pressed(Key k);     // this frame, and nothing has used it yet: used now
 bool mouse_shown(void);  // (it hides after ten seconds without moving)
+// Typing into a text (the RetroAchievements login): the keyboard's keys go to it until Enter or Esc (or it's stopped:
+// nullptr). Only from the interface's own thread; the window's text input starts on the main thread (menu.mm)
+void type_into(std::string *text, int max_len = 64);
+bool typing(const std::string *text = nullptr);  // something is typed into (that text)
 
 // A frame: begin, items and drawing, end (which draws it into the window's command buffer)
 bool begin(float w, float h);
@@ -74,7 +78,11 @@ static const ImU32 INK = IM_COL32(40, 48, 66, 255), WHITE = IM_COL32(255, 255, 2
 }  // namespace ui
 
 // The settings, page by page (menu.mm), for both places
-struct Page { std::string name; std::vector<ui::Row> rows; };
+struct Page {
+    std::string name;
+    std::vector<ui::Row> rows;
+    std::function<void(ui::Box)> over;  // drawn over the rows' box after them (the login's QR code)
+};
 std::vector<Page> settings_pages(bool in_game);
 // The system's window to choose a folder in; done (any thread): what was chosen. And a web page or a folder, shown in its
 // program. Neither in a hidden test run

@@ -1,9 +1,11 @@
 // What the runtime knows about the game being played, and its hooks into the game's code. Two games: Super Mario Galaxy
 // and Super Mario Galaxy 2, each its own program (main) over the same SDK, so every address here is per game.
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "../hle.h"
+#include "../achievements.h"
 #include "../settings.h"
 #include "game.h"
 #include "pointer.h"
@@ -94,6 +96,7 @@ void game_note_place(void) {  // (each presented frame: the log says where the p
     int n;
     warp();
     skip_frame();
+    achievements_frame();
     if (!game_where(scene, stage, &n)) return;
     snprintf(now, sizeof now, "%s%s%s", scene, stage[0] ? ", " : "", stage);
     if (n > 0 && n < 20) snprintf(now + strlen(now), sizeof now - strlen(now), ", star %d", n);
@@ -125,4 +128,60 @@ void game_crash_note(void) {  // (runtime/dispatch.c: the crash report)
     int n = 0;
     const bool there = !g_start_screen && game_where(scene, stage, &n);
     LOG("[crash] playing %s: %s %s, star %d\n", game_info()->name, there ? scene : "not started", stage, n);
+}
+static const char *const k_galaxy_names[][2] = {  // (the games' own English names)
+    {"MarioFaceShipGalaxy", "Starship Mario"},    {"AbekobeGalaxy", "Rightside Down Galaxy"}, {"AncientExcavationGalaxy", "Clockwork Ruins Galaxy"},
+    {"AstroGalaxy", "the Comet Observatory"}, {"BattleShipGalaxy", "Battlerock Galaxy"}, {"BeltConveyerExGalaxy", "Sweet Sweet Galaxy"},
+    {"BigGalaxy", "Supermassive Galaxy"}, {"BigTree2Galaxy", "Tall Trunk Galaxy"}, {"BigWaterFallGalaxy", "Hightail Falls Galaxy"},
+    {"BreakDownPlanetGalaxy", "Hurry-Scurry Galaxy"}, {"CannonFleetGalaxy", "Dreadnought Galaxy"},
+    {"ChallengeGliderGalaxy", "Fleet Glide Galaxy"}, {"ChaosGravityGalaxy", "Upside Dizzy Galaxy"},
+    {"CloudGardenGalaxy", "Cloudy Court Galaxy"}, {"CocoonExGalaxy", "Sling Pod Galaxy"}, {"CosmosGardenGalaxy", "Gusty Garden Galaxy"},
+    {"CubeBubbleExLv1Galaxy", "Bubble Breeze Galaxy"}, {"CubeBubbleExLv2Galaxy", "Bubble Blast Galaxy"},
+    {"DarkRoomGalaxy", "Matter Splatter Galaxy"}, {"DigMineGalaxy", "Spin-Dig Galaxy"}, {"DimensionBigCastleGalaxy", "Grandmaster Galaxy"},
+    {"EggStarGalaxy", "Good Egg Galaxy"}, {"FactoryGalaxy", "Toy Time Galaxy"}, {"FishTunnelGalaxy", "Bigmouth Galaxy"},
+    {"FlipPanelExGalaxy", "Flipswitch Galaxy"}, {"FloaterOtaKingGalaxy", "Bowser Jr.'s Lava Reactor"},
+    {"FlowerHighlandGalaxy", "Honeybloom Galaxy"}, {"GhostConveyorGalaxy", "Haunty Halls Galaxy"},
+    {"GoroRockGalaxy", "Boulder Bowl Galaxy"}, {"HeavenlyBeachGalaxy", "Beach Bowl Galaxy"}, {"HeavensDoorGalaxy", "Gateway Galaxy"},
+    {"HellProminenceGalaxy", "Melty Molten Galaxy"}, {"HomeCenterGalaxy", "Puzzle Plank Galaxy"}, {"HoneyBeeExGalaxy", "Honeyclimb Galaxy"},
+    {"HoneyBeeKingdomGalaxy", "Honeyhive Galaxy"}, {"HoneyBeeVillageGalaxy", "Honeyhop Galaxy"}, {"IceVolcanoGalaxy", "Freezeflame Galaxy"},
+    {"IslandFleetGalaxy", "Sky Station Galaxy"}, {"JungleGliderGalaxy", "Wild Glide Galaxy"}, {"KachikochiLavaGalaxy", "Shiverburn Galaxy"},
+    {"KingOfKingsGalaxy", "Boss Blitz Galaxy"}, {"KoopaBattleVs1Galaxy", "Bowser's Star Reactor"},
+    {"KoopaBattleVs2Galaxy", "Bowser's Dark Matter Plant"}, {"KoopaBattleVs3Galaxy", "Bowser's Galaxy Reactor"},
+    {"KoopaJrLv2Galaxy", "Bowser Jr.'s Fearsome Fleet"}, {"KoopaJrShipLv1Galaxy", "Bowser Jr.'s Airship Armada"},
+    {"LongForCastleGalaxy", "Throwback Galaxy"}, {"MadnessOnimasuGalaxy", "Stone Cyclone Galaxy"}, {"MagicGalaxy", "Battle Belt Galaxy"},
+    {"MarioOnMarioGalaxy", "Mario Squared Galaxy"}, {"MemoryRoadGalaxy", "Flash Black Galaxy"},
+    {"MokumokuValleyGalaxy", "Fluffy Bluff Galaxy"}, {"MysteryCandyGalaxy", "Sweet Mystery Galaxy"},
+    {"OceanFloaterLandGalaxy", "Buoy Base Galaxy"}, {"OceanPhantomCaveGalaxy", "Deep Dark Galaxy"}, {"OceanRingGalaxy", "Sea Slide Galaxy"},
+    {"OmoteuLandGalaxy", "Flipsville Galaxy"}, {"PeachCastleFinalGalaxy", "Grand Finale Galaxy"},
+    {"PeachCastleGardenGalaxy", "Castle Gardens"}, {"PhantomGalaxy", "Ghostly Galaxy"}, {"QuicksandGalaxy", "Slipsand Galaxy"},
+    {"RedBlueExGalaxy", "Flip-Swap Galaxy"}, {"ReverseKingdomGalaxy", "Gold Leaf Galaxy"}, {"SandClockGalaxy", "Dusty Dune Galaxy"},
+    {"SecretAthleticGalaxy", "Twisty Trials Galaxy"}, {"SkullSharkGalaxy", "Bonefin Galaxy"}, {"SnowCapsuleGalaxy", "Snow Cap Galaxy"},
+    {"StarCreekGalaxy", "Cosmic Cove Galaxy"}, {"StarDustGalaxy", "Space Junk Galaxy"}, {"SurfingLv1Galaxy", "Loopdeeloop Galaxy"},
+    {"SurfingLv2Galaxy", "Loopdeeswoop Galaxy"}, {"SwitchMoveBlockGalaxy", "Flip-Out Galaxy"},
+    {"TamakoroExLv1Galaxy", "Rolling Green Galaxy"}, {"TamakoroExLv2Galaxy", "Rolling Gizmo Galaxy"},
+    {"TamakoroPlanetGalaxy", "Rolling Masterpiece Galaxy"}, {"TamakoroSliderGalaxy", "Rolling Coaster Galaxy"},
+    {"TearDropGalaxy", "Drip Drop Galaxy"}, {"TeresaLabyrinthGalaxy", "Boo Moon Galaxy"}, {"TeresaMario2DGalaxy", "Boo's Boneyard Galaxy"},
+    {"ThunderFleetGalaxy", "Space Storm Galaxy"}, {"TimerSwitchingPlatformGalaxy", "Beat Block Galaxy"},
+    {"TransformationExGalaxy", "Sand Spiral Galaxy"}, {"TriLegLv1Galaxy", "Bowser Jr.'s Robot Reactor"},
+    {"TropicalResortGalaxy", "Starshine Beach Galaxy"}, {"TwisterTowerGalaxy", "Melty Monster Galaxy"},
+    {"UnderGroundDangeonGalaxy", "Slimy Spring Galaxy"}, {"VsKoopaGravityGalaxy", "Bowser's Gravity Gauntlet"},
+    {"VsKoopaJrLv1Galaxy", "Bowser Jr.'s Fiery Flotilla"}, {"VsKoopaJrLv3Galaxy", "Bowser Jr.'s Boom Bunker"},
+    {"VsKoopaLv1Galaxy", "Bowser's Lava Lair"}, {"VsKoopaLv3Galaxy", "Bowser's Galaxy Generator"},
+    {"WanwanFactoryGalaxy", "Chompworks Galaxy"}, {"WhiteSnowGalaxy", "Freezy Flake Galaxy"}, {"YosshiHomeGalaxy", "Yoshi Star Galaxy"},
+};
+// Where the player is, for RetroAchievements' "now playing" (runtime/retroach.c): the galaxy and the star. False: not in
+// a galaxy (the start screen, the title, the file menu)
+bool game_presence(char *out, size_t cap) {
+    char scene[33], stage[33];
+    int n;
+    if (g_start_screen || !game_where(scene, stage, &n) || strcmp(scene, "Game") || !strstr(stage, "Galaxy")) return false;
+    const char *name = stage;
+    for (size_t i = 0; i < sizeof k_galaxy_names / sizeof *k_galaxy_names; i++)
+        if (!strcmp(k_galaxy_names[i][0], stage)) name = k_galaxy_names[i][1];
+    const bool hub = !strcmp(stage, "AstroGalaxy") || !strcmp(stage, "MarioFaceShipGalaxy") || !strncmp(stage, "WorldMap", 8);
+    if (!strncmp(stage, "WorldMap0", 9) && stage[9] >= '1' && stage[9] <= '7')  // (Galaxy 2's maps: World 1 to 6, S)
+        snprintf(out, cap, "On the map of World %c", stage[9] == '7' ? 'S' : stage[9]);
+    else if (hub || n < 1 || n > 9) snprintf(out, cap, "In %s", name);
+    else snprintf(out, cap, "In %s, star %d", name, n);
+    return true;
 }

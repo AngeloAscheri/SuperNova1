@@ -212,6 +212,12 @@ $(B)/rt/gamebuild.o: $(GAMELIB_SRCS) Makefile
 $(B)/rt/gamebuild.o: RTFLAGS += -DGAMELIB_ID='"$(GAMELIB_ID)"' -DGAMELIB_CFLAGS='"$(strip $(filter-out -Iruntime,$(GENFLAGS)))"' \
                                 -DGAMELIB_SHARED='"$(GAMELIB_SHARED)"'
 
+# RetroAchievements' server API (third_party/rcheevos, MIT) for runtime/retroach.c, in runtime/rcheevos_unity.c
+$(B)/rt/rcheevos_unity.o: $(wildcard third_party/rcheevos/include/*.h) $(wildcard third_party/rcheevos/src/*/*)
+$(B)/rt/rcheevos_unity.o $(B)/rt/retroach.o: RTFLAGS += -Ithird_party/rcheevos/include
+# The QR code generator (third_party/qrcodegen, MIT) for runtime/ra_phone.c, in runtime/qrcodegen_unity.c
+$(B)/rt/qrcodegen_unity.o $(B)/rt/ra_phone.o: $(wildcard third_party/qrcodegen/*.c third_party/qrcodegen/*.h)
+
 $(B)/rt/%.o: runtime/%.c $(RT_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(RTFLAGS) -c $< -o $@

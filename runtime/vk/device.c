@@ -691,6 +691,7 @@ void ui_window_init(void) {
     atexit(quick_exit_handler);
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     settings_load();
+    { extern void ra_start(void); ra_start(); }  // (RetroAchievements: runtime/retroach.c)
     if (g_settings.steam_controller_direct) SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
     extern bool input_leave_pads(void);  // (runtime/hle/input.c: test runs open no controller)
     if (!SDL_Init(SDL_INIT_VIDEO | (input_leave_pads() ? 0 : SDL_INIT_GAMEPAD))) FATAL("SDL_Init: %s\n", SDL_GetError());
