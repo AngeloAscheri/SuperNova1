@@ -280,6 +280,11 @@ static float apart(const Frame *f, const Rec *b, const Rec *a) {
     float dx = mb.m[0][3] - q[0], dy = mb.m[1][3] - q[1], dz = mb.m[2][3] - q[2], other = 0;
     if (b->np > 2 && a->np > 2 && b->pos[2] && a->pos[2])  // (its texture's matrix: rows 32 on)
         for (int i = 0; i < 12; i++) other += fminf(fabsf(b->pos[2][i] - a->pos[2][i]), 1);
+    // 2D: its size and turn too. Layouts stack panes of one look on one spot (a file's ring over its plate: Galaxy 2's
+    // file select); with the same place they were told apart by the order alone, and a pane more before them swapped
+    // them - each drawn halfway to the other's size and texture, the rings gone in that picture (2026-12-14)
+    if (!b->space)
+        for (int y = 0; y < 3; y++) for (int x = 0; x < 3; x++) other += fminf(fabsf(mb.m[y][x] - ma.m[y][x]), 1) * 2;
     return sqrtf(dx * dx + dy * dy + dz * dz) + other * 4;
 }
 
@@ -730,6 +735,16 @@ static GuestImage *play(Replayer *s, const Tape *t, const Frame *f, const Frame 
         case OP_DRAW: case OP_DRAW_INDEXED: {
             const Rec *r = &f->r[rec++];
             if (!in || !pipe) break;
+            {   // (test) LARECOMP_BETWEEN_SKIP=<draw>,...: those draws left out of the pictures in between
+                static char skip[256];
+                static int once = -1;
+                if (once < 0) { const char *e = getenv("LARECOMP_BETWEEN_SKIP"); once = e != NULL; if (e) snprintf(skip, sizeof skip, ",%s,", e); }
+                if (once) {
+                    char me[16];
+                    snprintf(me, sizeof me, ",%u,", rec - 1);
+                    if (strstr(skip, me)) break;
+                }
+            }
             bool film = pipe->sets > 1 && want[1] && want[1]->movie;
             if (film != movie) movie = film, vp_new = true;
             if (vp_new) {
@@ -832,6 +847,35 @@ void between_frame(const Tape *t, VkFormat shown_format, const float *part, int 
         if (want >= 0 && f->cut) LOG("[between] frame %llu: a cut (%u draws, camera %d: turned %.3f, moved %.0f)\n", (unsigned long long)no, f->n, f->camera,
                                      (f->step.m[0][0] + f->step.m[1][1] + f->step.m[2][2] - 1) / 2,
                                      sqrtf(f->step.m[0][3] * f->step.m[0][3] + f->step.m[1][3] * f->step.m[1][3] + f->step.m[2][3] * f->step.m[2][3]));
+        static int64_t span = -2;  // (LARECOMP_LOG_BETWEEN_N=<n>: that many frames from it, the 2D draws' matrices in full)
+        if (span == -2) span = getenv("LARECOMP_LOG_BETWEEN_N") ? atoll(getenv("LARECOMP_LOG_BETWEEN_N")) : 0;
+        for (uint32_t i = 0; span && want >= 0 && no >= (uint64_t)want && no < (uint64_t)(want + span) && i < f->n; i++) {
+            const Rec *r = &f->r[i], *a = r->pair >= 0 ? &was->r[r->pair] : NULL;
+            if (r->space || !r->np || !r->pos[0]) continue;
+            {   // (and how far its other blocks are from its partner's: normals, dual texture matrices, lights)
+                float dn = 0, dd = 0, dl = 0;
+                for (int k = 0; a && k < r->nn && k < a->nn; k++)
+                    for (uint32_t x = 0; r->nrm[k] && a->nrm[k] && x < r->nrm_n; x++) dn = fmaxf(dn, fabsf(r->nrm[k][x] - a->nrm[k][x]));
+                for (int k = 0; a && k < r->nd && k < a->nd; k++)
+                    for (uint32_t x = 0; r->dtx[k] && a->dtx[k] && x < r->dtx_n; x++) dd = fmaxf(dd, fabsf(r->dtx[k][x] - a->dtx[k][x]));
+                for (uint32_t x = 0; a && r->light && a->light && r->lit && a->lit && x < r->lit_n; x++) dl = fmaxf(dl, fabsf(r->lit[x] - a->lit[x]));
+                if (dn > 0 || dd > 0 || dl > 0) LOG("[between] %llu #%u blocks differ: normals %.3f dual %.3f lights %.3f\n", (unsigned long long)no, i, dn, dd, dl);
+                if (r->vert) {  // (its corners: as now, and where it's drawn from)
+                    char cs[400];
+                    int k2 = 0;
+                    for (uint32_t x = 0; x < r->nv * 3 && x < 12; x++) k2 += snprintf(cs + k2, sizeof cs - (size_t)k2, " %.1f", r->vert[x]);
+                    k2 += snprintf(cs + k2, sizeof cs - (size_t)k2, " | from%s", r->from ? "" : " none");
+                    for (uint32_t x = 0; r->from && x < r->nv * 3 && x < 12; x++) k2 += snprintf(cs + k2, sizeof cs - (size_t)k2, " %.1f", r->from[x]);
+                    LOG("[between] %llu #%u corners (%u, quads %d, view %d):%s\n", (unsigned long long)no, i, r->nv, r->quads, r->view, cs);
+                }
+            }
+            const float *p = r->pos[0], *q = a && a->pos[0] ? a->pos[0] : NULL;
+            static const float zero[64];
+            const float *tx = r->np > 1 && r->pos[1] ? r->pos[1] + 56 : zero, *to = a && a->np > 1 && a->pos[1] ? a->pos[1] + 56 : zero;
+            LOG("[between] %llu #%u <- %d: m0 %.3f %.3f %.3f %.1f / %.3f %.3f %.3f %.1f; was %.3f %.3f %.3f / %.3f %.3f %.3f; tex %.3f %.3f %.3f %.3f / %.3f %.3f %.3f %.3f was %.3f %.3f %.3f %.3f\n",
+                (unsigned long long)no, i, r->pair, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], q ? q[0] : 0, q ? q[1] : 0, q ? q[2] : 0, q ? q[4] : 0, q ? q[5] : 0,
+                q ? q[6] : 0, tx[0], tx[1], tx[2], tx[3], tx[4], tx[5], tx[6], tx[7], to[0], to[1], to[2], to[3]);
+        }
         for (uint32_t i = 0; want >= 0 && no == (uint64_t)want && i < f->n; i++) {
             const Rec *r = &f->r[i], *a = r->pair >= 0 ? &was->r[r->pair] : NULL;
             if (!r->np) { LOG("[between] %u: no matrices, %u vertices\n", i, t->op[r->op].draw.count); continue; }
