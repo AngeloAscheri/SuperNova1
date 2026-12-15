@@ -33,6 +33,7 @@ enum Kind {
     K_BEST,        // Galaxy 2: star n of galaxy s has a best time under n2 frames
     K_RUN,         // a star of galaxy s (n; 0: any) collected in a run that meets rule n2 (ach_on_clear)
     K_LIVE,        // in a run (in galaxy s; NULL: any) a count reaches n2 (n: L_*)
+    K_BANK,        // Galaxy 2: Banktoad keeps n Star Bits
 };
 enum { L_COINS, L_BITS, L_BONUS_PAIR };
 // What a star's run has to be (K_RUN)
@@ -238,6 +239,7 @@ static const Ach k_smg2[] = {
     C2("green_120", "Every Green Star", "Collect all 120 green stars: Grandmaster Galaxy opens.", STARS, 25, 561258, K_GREEN, NULL, 120, 0),
     C2("grandmaster_1", "The Ultimate Medal", "Clear The Ultimate Test in Grandmaster Galaxy with its Comet Medal.", STARS, 10, 561261, K_SPECIAL, NULL, 2, 0),
     C2("grandmaster_2", "Every Star There Is", "Clear The Perfect Run in Grandmaster Galaxy: all 242 stars.", STARS, 25, 561262, K_ALL, NULL, 242, 0),
+    C2("bank_9999", "Savings Account", "Deposit 9,999 Star Bits with Banktoad.", STARS, 10, 561653, K_BANK, NULL, 9999, 0),
     C2("coins_9999", "Coin Ghost", "Save up 9,999 coins: a green ghost of Luigi waits in every star.", STARS, 25, 561654, K_PLAY16, NULL, 0x14, 9999),
     C2("world_1", "World 1 Done", "Collect every Power Star of World 1.", WORLDS, 10, 561242, K_WORLD, NULL, 1, 0),
     C2("world_2", "World 2 Done", "Collect every Power Star of World 2.", WORLDS, 10, 561243, K_WORLD, NULL, 2, 0),
@@ -439,6 +441,7 @@ bool ach_list_met(int g, const Ach *a, int *have, int *need) {
         return t > 0 && t < (uint32_t)a->n2;
     }
     case K_RUN: return false;  // (ach_on_clear)
+    case K_BANK: *have = gx_bank(), *need = a->n; return *have >= *need;
     case K_LIVE: {
         const GxRun *r = gx_run();
         if (!r || (a->s && strcmp(a->s, r->stage))) return false;
