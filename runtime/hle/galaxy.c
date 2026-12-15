@@ -224,6 +224,13 @@ void galaxy_track(void) {
             int k = 0;
             for (uint32_t o = 0x40; o < 0x90; o += 4) k += snprintf(line + k, sizeof line - (size_t)k, " %x:%d", o, (int)w(t + o));
             LOG("[ach-runrec] %s %u%s\n", stage, f, line);
+            if (ach_game_now() && getenv("LARECOMP_ACH_SPC")) {  // (Galaxy 2: the director's +0x18: StarPointerOnOffController's words)
+                const uint64_t spc = at(at(at(L()->system) + 0x18) + 0x18);
+                char ln[700];
+                int k2 = 0;
+                for (uint32_t o = 0x40; spc && o < 0xd0; o += 4) k2 += snprintf(ln + k2, sizeof ln - (size_t)k2, " %x:%x", o, w(spc + o));
+                LOG("[ach-spc] %#llx vtable %#llx:%s\n", (unsigned long long)spc, (unsigned long long)(spc ? q(spc) - MAIN_BASE : 0), ln);
+            }
             if (ach_game_now()) {  // (Galaxy 2: the game scene's nerve, and the stage-clear demo's two, main+0xa16a80 / +0xa16a88)
                 const uint64_t scene = at(at(at(L()->system) + 0x48) + 0x148), spine = at(scene + 8);
                 LOG("[ach-runrec] scene %#llx spine %#llx nerve %#llx next %#llx; demo nerves %#llx %#llx\n", (unsigned long long)scene,
