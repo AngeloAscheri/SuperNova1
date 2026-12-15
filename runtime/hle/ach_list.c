@@ -335,6 +335,12 @@ static const Ach k_smg2[] = {
     C2("rainbow_purple", "Over the Rainbow", "Gather all 110 purple coins in Purple Coins on the Rainbow Road in Rolling Coaster Galaxy.", CHALLENGES, 10, 562763, K_RA, NULL, 0, 0),
     C2("pipe_room", "Bonus Room Sweep", "Take every coin in a Warp Pipe bonus room and earn three extra lives.", CHALLENGES, 3, 561564, K_RA, NULL, 0, 0),
     C2("throwback_1ups", "No Teleporter Needed", "Clear the teleporter gauntlet in Throwback Galaxy and take its three 1-Up Mushrooms without going into the teleporter.", CHALLENGES, 3, 562757, K_RA, NULL, 0, 0),
+    C2("lava_bowser", "Light Steps in the Lava Lair", "Beat Bowser in Bowser's Lava Lair without a hit, ground-pounding no more than four times.", CHALLENGES, 10, 561854, K_RA, NULL, 0, 0),
+    C2("gauntlet_bowser", "Light Steps in the Gauntlet", "Beat Bowser in Bowser's Gravity Gauntlet without a hit, ground-pounding no more than four times.", CHALLENGES, 10, 561900, K_RA, NULL, 0, 0),
+    C2("generator_bowser", "Light Steps at the Generator", "Beat Bowser in Bowser's Galaxy Generator without a hit, ground-pounding no more than eight times.", CHALLENGES, 10, 561951, K_RA, NULL, 0, 0),
+    C2("gobblegut_spins", "Six Spins for Gobblegut", "Take Gobblegut's Aching Belly in Bowser Jr.'s Fiery Flotilla spinning no more than six times in the fight (by the launch star).", CHALLENGES, 5, 562048, K_RA, NULL, 0, 0),
+    C2("flipsville_pounds", "Soft Landings", "Take Flip-Flopping in Flipsville ground-pounding no more than eight times.", CHALLENGES, 5, 562737, K_RA, NULL, 0, 0),
+    C2("squizzard_fire", "Sixteen Fireballs", "Take Squizzard's Sandy Sinkhole in Slipsand Galaxy throwing no more than 16 fireballs in the fight.", CHALLENGES, 5, 562744, K_RA, NULL, 0, 0),
     C2("generator_no_yoshi", "Solo Assault", "Take the Grand Star of Bowser's Fortified Fortress in Bowser's Galaxy Generator without Yoshi.", CHALLENGES, 10, 562761, K_RA, NULL, 0, 0),
 };
 static const RunRule k_rules2[] = {

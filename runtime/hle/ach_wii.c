@@ -228,12 +228,26 @@ static uint64_t rec_star1(uint64_t o) { return rec_star(o, 1); }
 static uint64_t rec_star2(uint64_t o) { return rec_star(o, 2); }
 static uint64_t rec_star3(uint64_t o) { return rec_star(o, 3); }
 static uint64_t f_mario_on(uint64_t p) { (void)p; return gx_mario() ? 1 : 0; }
+// StarPointerOnOffController (the Wii's GameSystem +0xC -> +0xC; the Switch's +0x18 -> +0x18: its class table, 18
+// pointers, then a request count per pointer mode, the Wii's +0x4C being the Switch's +0x98). The set reads mode 11's,
+// which is on while the game holds the pointer off for a scene (a boss's start)
+static uint64_t v2_pointer_mode11(uint64_t o) {
+    (void)o;
+    const uint64_t sys = ptr(MAIN_BASE + 0x98a80178ull), spc = sys ? ptr(ptr(sys + 0x18) + 0x18) : 0;
+    return spc ? *(const uint32_t *)(uintptr_t)(spc + 0x98 + 11 * 4) : 0;
+}
+// Mario's action flags, seen in the Switch's MarioActor as the buttons were pressed: +0x1729 rises with every spin
+// and nothing else (19 of 19, jumps and ground pounds among them), +0x4385 bit 3 with every ground pound (bit 3 of a
+// byte being the Wii's bit 4 with the bitfields' order turned round) - the set counts how often each rises
+static uint64_t v2_spin(uint64_t m) { return *(const uint8_t *)(uintptr_t)(m + 0x1729) & 1; }
+static uint64_t v2_ground_pound(uint64_t m) { return *(const uint8_t *)(uintptr_t)(m + 0x4385) & 0x08 ? 0x10 : 0; }
 static uint64_t f_mario2(uint64_t p) { (void)p; return gx_mario(); }
 
 extern const Kind k2_scensel, k2_user, k2_records, k2_record, k2_sd1, k2_sd2, k2_sd3, k2_sd4, k2_sd5, k2_mario;
 static const Field f2_abs[] = {FN(0x00, 4, v2_id), PTRF(0x7d0e1c, f_mario_on, k2_sd1), FN(0xa755f8, 4, v2_galaxy_no), PTRF(0xa74c50, f_one, k2_scensel),
                                FN(0xa75cf4, 4, v2_star), FN(0xa75cf8, 4, v2_bits), FN(0xa75d00, 4, v2_coins), FN(0xa75d08, 4, v2_purple),
-                               FN(0xa75d10, 4, v2_time), FN(0xa75d1c, 4, v2_misses), PTRF(0xa76730, f_one, k2_user), FN(0xa770a7, 1, v2_world)};
+                               FN(0xa75d10, 4, v2_time), FN(0xa75d1c, 4, v2_misses), PTRF(0xa76730, f_one, k2_user), FN(0xa770a7, 1, v2_world),
+                               FN(0xa777ac, 4, v2_pointer_mode11)};
 static const Field f2_scensel[] = {FN(0x2c, 4, v2_scenario)};
 static const Field f2_user[] = {PTRF(0x64, f_records, k2_records), FN(0x1d70, 2, v2_lives), FN(0x1d72, 2, v2_pbits), FN(0x1d74, 2, v2_pcoins)};
 static const Field f2_records[] = {PTRF(0x00, f_self2, k2_record)};
@@ -243,7 +257,7 @@ static const Field f2_sd2[] = {PTRF(0x1c, f_mario_on, k2_sd3)};
 static const Field f2_sd3[] = {PTRF(0x14, f_mario_on, k2_sd4)};
 static const Field f2_sd4[] = {PTRF(0x4c, f_mario_on, k2_sd5)};
 static const Field f2_sd5[] = {PTRF(0x20, f_mario2, k2_mario)};
-static const Field f2_mario[] = {WORDS(0xffffffb8u, 12, 0x1c), U32(0xa4, 0x890), U16(0xec, 0x8d8)};
+static const Field f2_mario[] = {WORDS(0xffffffb8u, 12, 0x1c), U32(0xa4, 0x890), U16(0xec, 0x8d8), FN(0xf8, 1, v2_spin), FN(0x3dd0, 1, v2_ground_pound)};
 static const Kind k2_abs = KIND("Galaxy 2", 0, f2_abs);
 const Kind k2_scensel = KIND("ScenarioSelectLayout", 0x40, f2_scensel);
 const Kind k2_user = KIND("(the user file)", 0x1e00, f2_user);
@@ -254,7 +268,7 @@ const Kind k2_sd2 = KIND("(the stream manager's)", 0x20, f2_sd2);
 const Kind k2_sd3 = KIND("(Mario's sound object)", 0x20, f2_sd3);
 const Kind k2_sd4 = KIND("(MarioActor's place)", 0x60, f2_sd4);
 const Kind k2_sd5 = KIND("(MarioActor +0x60)", 0x30, f2_sd5);
-const Kind k2_mario = KIND("MarioActor (+0x60C)", 0x200, f2_mario);
+const Kind k2_mario = KIND("MarioActor (+0x60C)", 0x3e00, f2_mario);
 
 // ------------------------------------------------------------------ the made-up addresses
 // The fixed addresses (each game's root kind) live below FAKE; each object reached through a pointer gets a window
@@ -359,7 +373,7 @@ uint32_t ach_wii_read(uint32_t address, uint8_t *buffer, uint32_t num_bytes, voi
             for (int k = 0; k < nnodes; k++)
                 if (a + NEG >= nodes[k].base && a < nodes[k].base + nodes[k].kind->span) { n = k, off = a - nodes[k].base; break; }
             if (n == -2) continue;  // (no window there: 0)
-        } else if (a < 0x3100 && (a >= 8 || ach_game_now() == 0)) {
+        } else if (a < 0x10000 && (a >= 8 || ach_game_now() == 0)) {
             continue;  // (the Wii's low memory: where a chain through a null pointer lands, as before Mario's there; its
                        // first bytes are the game's id, which Galaxy 2's set reads for the region: answered)
         }
