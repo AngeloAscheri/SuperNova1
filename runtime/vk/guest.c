@@ -314,7 +314,7 @@ GUEST_VK("vkDestroyImage", g_vkDestroyImage) {
     vk_guest_image_gone(A(VkImage, 1));
     GuestImage *g = A(VkImage, 1) ? vk_guest_take((uint64_t)A(VkImage, 1)) : NULL;
     const bool staging = g && g->linear && !(g->usage & VK_IMAGE_USAGE_SAMPLED_BIT);  // (copied from, never drawn with)
-    if (g) vk_scale_image_gone(g), between_image_gone(g), vk_prompts_image_gone(g), free(g);
+    if (g) vk_scale_image_gone(g), between_image_gone(g), vk_prompts_image_gone(g), vk_texpack_image_gone(g), free(g);
     if (staging) vkDestroyImage(g_vk.dev, A(VkImage, 1), NULL);
     else between_late(A(VkImage, 1), VK_NULL_HANDLE, VK_NULL_HANDLE);
 }
