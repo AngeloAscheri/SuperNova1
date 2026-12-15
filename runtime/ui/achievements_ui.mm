@@ -53,6 +53,7 @@ static void phone_over(Box b) {
     RaPhone ph;
     ra_phone_status(&ph);
     if (ph.state != RA_PHONE_WAITING && ph.state != RA_PHONE_LOGGING_IN) return;
+    if (ph.where_count > 1 && ph.state == RA_PHONE_WAITING && pressed(OK)) ra_phone_start();  // (the next address; the rows under it take none)
     Box p = {b.x + b.w / 2 - 330, b.y + 20, 660, 600};
     dl->AddRectFilled(P(p.x, p.y), P(p.x + p.w, p.y + p.h), IM_COL32(6, 22, 52, 245), 28 * S);
     dl->AddRect(P(p.x, p.y), P(p.x + p.w, p.y + p.h), CYAN, 28 * S, 0, 3 * S);
@@ -78,9 +79,9 @@ static void phone_over(Box b) {
                   ph.secs_left % 60);
     float y = p.y + 96 + side;
     y += text_wrapped(SMALL, 24, p.x + 40, y, p.w - 80, WHITE, line) + 8;
-    std::string hint = "Your phone needs this computer's network: its Wi-Fi, not mobile data.";
+    std::string hint = "Your phone needs this computer's network: its Wi-Fi, not mobile data. Back closes this.";
     if (ph.where_count > 1)
-        hint += std::string(" The page won't open? Choose the row again for this computer's next address (") + ph.where + ", " + std::to_string(ph.where_n) + " of " +
+        hint += std::string(" The page won't open? Choose again for this computer's next address (") + ph.where + ", " + std::to_string(ph.where_n) + " of " +
                 std::to_string(ph.where_count) + ").";
     text_wrapped(SMALL, 22, p.x + 40, y, p.w - 80, SOFT, hint);
 }
@@ -176,6 +177,12 @@ Page achievements_page(bool in_game) {
         }
     }
     p.over = phone_over;
+    p.modal = [] {
+        RaPhone ph;
+        ra_phone_status(&ph);
+        return ph.state == RA_PHONE_WAITING || ph.state == RA_PHONE_LOGGING_IN;
+    };
+    p.dismiss = [] { ra_phone_stop(); };
     {
         RaPhone ph;
         ra_phone_status(&ph);  // (keeps the code alive while the page is shown)

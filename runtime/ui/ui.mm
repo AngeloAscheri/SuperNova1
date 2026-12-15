@@ -165,12 +165,14 @@ static bool was_there;
 void focus(const std::string &id) { at = id, was_there = true; }
 bool focused(const std::string &id) { return at == id; }
 static bool inside(const Box &b) { return mouse.x >= b.x * S && mouse.x < (b.x + b.w) * S && mouse.y >= b.y * S && mouse.y < (b.y + b.h) * S; }
+static bool input_held;  // (hold_input)
+void hold_input(bool on) { input_held = on; }
 Item item(const std::string &id, Box b, bool sides) {
     known.push_back({id, b});
-    if (mouse.moved && inside(b)) at = id;
+    if (!input_held && mouse.moved && inside(b)) at = id;
     Item it = {at == id, false, 0, 0};
-    if (it.lit) {
-        was_there = true;
+    if (it.lit) was_there = true;
+    if (it.lit && !input_held) {
         if (pressed(OK)) it.chosen = true;
         if (mouse.clicked && inside(b)) it.chosen = true, mouse.clicked = false;
         if (sides) {
