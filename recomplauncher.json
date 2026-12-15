@@ -54,6 +54,29 @@
   ],
   "settings": [
     {
+      "id": "yoshi_auto_aim",
+      "label": "Yoshi's tongue aims itself (Galaxy 2)",
+      "group": "Game",
+      "help": "Riding Yoshi, his tongue goes for the nearest thing on the screen it can grab, and the pointer is hidden until you get off.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "yoshi_auto_aim": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "yoshi_auto_aim": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "yoshi_auto_aim": "0"
+      }
+    },
+    {
       "id": "fullscreen",
       "label": "Full screen",
       "group": "Video",
@@ -163,6 +186,22 @@
       ],
       "defaults": {
         "show_fps": "0"
+      }
+    },
+    {
+      "id": "gamma",
+      "label": "Gamma",
+      "group": "Video",
+      "help": "Lightens or darkens the picture's middle tones; black and white stay as they are. 1: as the game makes it.",
+      "slider": {
+        "key": "gamma",
+        "min": 0.5,
+        "max": 1.5,
+        "step": 0.05,
+        "format": "%.2f"
+      },
+      "defaults": {
+        "gamma": "1.00"
       }
     },
     {
