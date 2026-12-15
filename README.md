@@ -29,6 +29,7 @@ graphics run on your graphics card's Vulkan driver.
 - The **Star Pointer** your way: on the left stick (hold R, Mario stands still), with the mouse, or with a controller's gyro
   as on the Switch
 - **No gyro needed anywhere**: rays, star balls and gliders can be steered with the left stick too
+- **Yoshi's aim help** in Galaxy 2: his tongue grabs what's near the pointer, not only what's right under it
 - Cutscenes and movies can be **skipped**, and the game **fast-forwarded**
 - Any button and key can be changed; the controller you pick up is the one that plays
 - The buttons the games name are your controller's - Xbox, PlayStation (its colored symbols), Switch - or your keys and
@@ -86,6 +87,11 @@ The F1 menu's Controls page has its speed, and turns it off.
 
 Where the game is steered by tilting the controller - rays, star balls, Galaxy 2's gliders - the left stick steers instead
 when the controller has no gyro. The Controls page can have it so always, or never.
+
+Riding Yoshi in Galaxy 2, what his tongue can grab (fruit, peppers, enemies, the flowers he swings from) counts as pointed
+at when the pointer is near it, the nearest one first, and the game's lock-on ring shows which. The Controls page's
+**Yoshi's aim** sets how near: **Light** (the default), **Strong** (a third of the screen around the pointer: the pointer
+resting in the middle is often enough) or **Off**, as on the Switch. His tongue reaches no farther than before.
 
 ## Skipping and fast-forward
 

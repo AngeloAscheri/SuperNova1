@@ -88,6 +88,25 @@ static void warp(void) {
         }
     }
 }
+// (test) LARECOMP_TELEPORT=<frame>:<x>,<y>,<z>[:<frames>]: Mario put there (Galaxy 2's MarioActor, +0x1c) from that
+// presented frame on, for a few frames - a stage's far part without walking there
+static void teleport(void) {
+    static int state;
+    static unsigned long at, n = 8;
+    static float to[3];
+    if (!state) {
+        const char *e = getenv("LARECOMP_TELEPORT");
+        state = e && sscanf(e, "%lu:%f,%f,%f:%lu", &at, &to[0], &to[1], &to[2], &n) >= 4 ? 1 : 2;
+    }
+    extern uint64_t renderer_present_count(void);
+    const uint64_t f = renderer_present_count();
+    if (state != 1 || f < at || strcmp(game_info()->id, "smg2")) return;
+    extern uint64_t gx_mario(void);
+    const uint64_t m = gx_mario();
+    if (m) memcpy((void *)(uintptr_t)(m + 0x1c), to, sizeof to);
+    if (f == at || f + 1 == at + n) LOG("[state] teleport: Mario at %.0f %.0f %.0f (frame %llu)\n", to[0], to[1], to[2], (unsigned long long)f);
+    if (f >= at + n) state = 2;
+}
 // (tools/patches.py: the storybook a new file starts with is only in the castle's garden)
 uint32_t rt_no_prologue(void) { return getenv("LARECOMP_WARP") != NULL; }
 void game_note_place(void) {  // (each presented frame: the log says where the player goes)
@@ -95,6 +114,7 @@ void game_note_place(void) {  // (each presented frame: the log says where the p
     char scene[33], stage[33], now[80];
     int n;
     warp();
+    teleport();
     skip_frame();
     achievements_frame();
     if (!game_where(scene, stage, &n)) return;

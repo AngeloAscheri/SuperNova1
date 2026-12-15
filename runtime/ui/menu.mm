@@ -146,6 +146,9 @@ static Page controls(bool) {
     Row speed = slider("Pointer speed", "How fast the stick moves it.", &g_settings.stick_pointer_speed, 25, 400, 25, percent);
     speed.enabled = [] { return g_settings.stick_pointer; };
     p.rows.push_back(speed);
+    p.rows.push_back(choice("Yoshi's aim", "Galaxy 2: what Yoshi's tongue can grab counts as pointed at when the pointer is near it, the nearest first. "
+                            "Light: close by. Strong: a third of the screen around the pointer.", {"Off", "Light", "Strong"},
+                            [] { return g_settings.yoshi_aim; }, [](int i) { g_settings.yoshi_aim = i; }));
     p.rows.push_back(choice("Tilt with the left stick", "A ray, a star ball or a glider is steered by tilting the controller. The left stick does it instead: "
                             "by itself where the controller has no gyro, or always.", {"Without a gyro", "Always", "Never"},
                             [] { return g_settings.stick_tilt; }, [](int i) { g_settings.stick_tilt = i; }));

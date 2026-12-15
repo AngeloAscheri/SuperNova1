@@ -183,9 +183,38 @@ CHEATS = {
     },
 }
 
+def bl_to(gen, a):
+    """Where the `bl` at a goes (None: not a bl)"""
+    w = gen.word(a)
+    if w >> 26 != 0x25: return None
+    imm = w & 0x3FFFFFF
+    return a + ((imm - (1 << 26) if imm & 1 << 25 else imm) << 2)
+
+
+def yoshi_asks(gen, a):
+    """`bl` MR::isStarPointerPointing1P in a YoshiFunction::tryYoshi*: its YoshiLockOnTarget (x19) is asking"""
+    assert bl_to(gen, a) == MAIN + 0xfd360, f'{a:#x}: not a call to MR::isStarPointerPointing1P'
+    return f'{{ extern void rt_yoshi_aim_in(uint64_t); rt_yoshi_aim_in(c->x[19]); }} ' + own(gen, a) + ' { extern void rt_yoshi_aim_in(uint64_t); rt_yoshi_aim_in(0); }'
+
+
+def yoshi_point(gen, a):
+    """`bl` StarPointerTarget::isPointing: answered by the runtime while a tryYoshi* asks"""
+    assert bl_to(gen, a) == MAIN + 0x25b684, f'{a:#x}: not a call to StarPointerTarget::isPointing'
+    return (f'{{ extern uint32_t rt_yoshi_aim_point(Cpu *); c->x[30] = {a + 4:#x}ull; '
+            f'if (!rt_yoshi_aim_point(c)) {{ {own(gen, a)} }} }}')
+
+
+# ---- Yoshi's aim (runtime/hle/yoshi_aim.c): what his tongue can grab counts as pointed at near the pointer
+YOSHI_AIM = {
+    'smg2': {
+        **{a: yoshi_asks for a in (0x20b514, 0x20b594, 0x20b618, 0x20b694, 0x20b714)},  # tryYoshiEat, Lick, Capture, Pull, Projectile
+        0xfd470: yoshi_point,  # MR::isStarPointerPointing1P: the pointer on the thing?
+    },
+}
+
 GAMES = {  # main's build id (its first digits) -> its tables
     '0b4724e22d51a00b': [PICTURE['smg1'], RESOLUTION['smg1'], WARP['smg1'], TILT['smg1'], SKIP['smg1'], CHEATS['smg1'], MESSAGES['smg1']],
-    'c3225b609ad4f3ba': [PICTURE['smg2'], RESOLUTION['smg2'], TILT['smg2'], SKIP['smg2'], CHEATS['smg2'], MESSAGES['smg2']],
+    'c3225b609ad4f3ba': [PICTURE['smg2'], RESOLUTION['smg2'], TILT['smg2'], SKIP['smg2'], CHEATS['smg2'], MESSAGES['smg2'], YOSHI_AIM['smg2']],
 }
 
 
