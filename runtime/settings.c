@@ -30,7 +30,7 @@ Settings g_settings = {
     .gyro = true,
     .stick_pointer = true,
     .stick_pointer_speed = 100,
-    .yoshi_aim = YOSHI_AIM_LIGHT,
+    .yoshi_aim = YOSHI_AIM_AUTO,
     .wiimote = true,
     .wiimote_area = 0.5f,
     .wiimote_smooth = 0.3f,
@@ -101,7 +101,7 @@ static int one_of(const char *val, const char *const *names, int n) {
 }
 static const char *const k_vsync[] = {"mailbox", "fifo", "fifo_relaxed", "immediate"}, *const k_tilt[] = {"no_gyro", "always", "never"},
                   *const k_speakers[SPEAKERS_COUNT] = {"auto", "stereo", "5.1", "7.1"}, *const k_face[FACE_COUNT] = {"labels", "nintendo"},
-                  *const k_icons[] = {"auto", "switch", "xbox", "playstation", "keys"}, *const k_yoshi_aim[] = {"off", "light", "strong"};
+                  *const k_icons[] = {"auto", "switch", "xbox", "playstation", "keys"}, *const k_yoshi_aim[] = {"off", "light", "strong", "auto"};
 
 void settings_load(void) {
     static bool loaded;
@@ -147,7 +147,7 @@ void settings_load(void) {
         KEY("stick_pointer") s->stick_pointer = n != 0;
         KEY("stick_pointer_speed") s->stick_pointer_speed = within(v, 25, 400);
         KEY("stick_tilt") s->stick_tilt = one_of(val, k_tilt, 3);
-        KEY("yoshi_aim") s->yoshi_aim = one_of(val, k_yoshi_aim, 3);
+        KEY("yoshi_aim") s->yoshi_aim = one_of(val, k_yoshi_aim, 4);
         KEY("steam_controller_direct") s->steam_controller_direct = n != 0;
         KEY("wiimote") s->wiimote = n != 0;
         KEY("wiimote_mid") sscanf(val, "%f %f", &s->wiimote_mid[0], &s->wiimote_mid[1]);
@@ -201,7 +201,7 @@ static void write_settings(void *o) {
     put(o, "rumble = %d\nrumble_strength = %.2f\nhd_rumble = %d\n", s->rumble, s->rumble_strength, s->hd_rumble);
     put(o, "gyro = %d\nstick_pointer = %d\nstick_pointer_speed = %g\nstick_tilt = %s\n", s->gyro, s->stick_pointer, s->stick_pointer_speed,
         k_tilt[s->stick_tilt % 3]);
-    put(o, "yoshi_aim = %s\n", k_yoshi_aim[(unsigned)s->yoshi_aim % 3]);
+    put(o, "yoshi_aim = %s\n", k_yoshi_aim[(unsigned)s->yoshi_aim % 4]);
     if (s->steam_controller_direct) put(o, "steam_controller_direct = 1\n");
     put(o, "wiimote = %d\nwiimote_mid = %.4f %.4f\nwiimote_area = %.2f\nwiimote_smooth = %.2f\n", s->wiimote, s->wiimote_mid[0], s->wiimote_mid[1],
         s->wiimote_area, s->wiimote_smooth);

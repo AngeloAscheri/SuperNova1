@@ -88,24 +88,35 @@ static void warp(void) {
         }
     }
 }
-// (test) LARECOMP_TELEPORT=<frame>:<x>,<y>,<z>[:<frames>]: Mario put there (Galaxy 2's MarioActor, +0x1c) from that
-// presented frame on, for a few frames - a stage's far part without walking there
+// (test) LARECOMP_TELEPORT=<frame>:<x>,<y>,<z>[:<frames>][;...]: Mario put there (Galaxy 2's MarioActor, +0x1c) from that
+// presented frame on, for a few frames - a stage's far part without walking there. Up to 4, in order; after the first, where
+// he is goes in the log twice a second
 static void teleport(void) {
-    static int state;
-    static unsigned long at, n = 8;
-    static float to[3];
-    if (!state) {
-        const char *e = getenv("LARECOMP_TELEPORT");
-        state = e && sscanf(e, "%lu:%f,%f,%f:%lu", &at, &to[0], &to[1], &to[2], &n) >= 4 ? 1 : 2;
+    static int count = -1, next;
+    static struct { unsigned long at, n; float to[3]; } t[4];
+    if (count < 0) {
+        count = 0;
+        for (const char *e = getenv("LARECOMP_TELEPORT"); e && *e && count < 4;) {
+            t[count].n = 8;
+            if (sscanf(e, "%lu:%f,%f,%f:%lu", &t[count].at, &t[count].to[0], &t[count].to[1], &t[count].to[2], &t[count].n) >= 4) count++;
+            e = strchr(e, ';');
+            if (e) e++;
+        }
     }
+    if (!count || strcmp(game_info()->id, "smg2")) return;
     extern uint64_t renderer_present_count(void);
-    const uint64_t f = renderer_present_count();
-    if (state != 1 || f < at || strcmp(game_info()->id, "smg2")) return;
     extern uint64_t gx_mario(void);
-    const uint64_t m = gx_mario();
-    if (m) memcpy((void *)(uintptr_t)(m + 0x1c), to, sizeof to);
-    if (f == at || f + 1 == at + n) LOG("[state] teleport: Mario at %.0f %.0f %.0f (frame %llu)\n", to[0], to[1], to[2], (unsigned long long)f);
-    if (f >= at + n) state = 2;
+    const uint64_t f = renderer_present_count(), m = gx_mario();
+    if (f > t[0].at && f % 30 == 0 && m) {
+        float p[3];
+        memcpy(p, (const void *)(uintptr_t)(m + 0x1c), sizeof p);
+        LOG("[state] frame %llu: Mario at %.0f %.0f %.0f\n", (unsigned long long)f, p[0], p[1], p[2]);
+    }
+    if (next >= count || f < t[next].at) return;
+    if (m) memcpy((void *)(uintptr_t)(m + 0x1c), t[next].to, sizeof t[next].to);
+    if (f == t[next].at || f + 1 == t[next].at + t[next].n)
+        LOG("[state] teleport: Mario at %.0f %.0f %.0f (frame %llu)\n", t[next].to[0], t[next].to[1], t[next].to[2], (unsigned long long)f);
+    if (f + 1 >= t[next].at + t[next].n) next++;
 }
 // (tools/patches.py: the storybook a new file starts with is only in the castle's garden)
 uint32_t rt_no_prologue(void) { return getenv("LARECOMP_WARP") != NULL; }

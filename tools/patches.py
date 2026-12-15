@@ -192,9 +192,11 @@ def bl_to(gen, a):
 
 
 def yoshi_asks(gen, a):
-    """`bl` MR::isStarPointerPointing1P in a YoshiFunction::tryYoshi*: its YoshiLockOnTarget (x19) is asking"""
+    """`bl` MR::isStarPointerPointing1P in a YoshiFunction::tryYoshi*: its YoshiLockOnTarget (x19) is asking. Automatic: the
+    runtime answers (the pointer is hidden then, and the game's own check would stop at that)"""
     assert bl_to(gen, a) == MAIN + 0xfd360, f'{a:#x}: not a call to MR::isStarPointerPointing1P'
-    return f'{{ extern void rt_yoshi_aim_in(uint64_t); rt_yoshi_aim_in(c->x[19]); }} ' + own(gen, a) + ' { extern void rt_yoshi_aim_in(uint64_t); rt_yoshi_aim_in(0); }'
+    return (f'{{ extern uint32_t rt_yoshi_aim_ask(Cpu *, uint64_t); extern void rt_yoshi_aim_in(uint64_t); c->x[30] = {a + 4:#x}ull; '
+            f'if (!rt_yoshi_aim_ask(c, c->x[19])) {{ rt_yoshi_aim_in(c->x[19]); {own(gen, a)} rt_yoshi_aim_in(0); }} }}')
 
 
 def yoshi_point(gen, a):
@@ -204,7 +206,7 @@ def yoshi_point(gen, a):
             f'if (!rt_yoshi_aim_point(c)) {{ {own(gen, a)} }} }}')
 
 
-# ---- Yoshi's aim (runtime/hle/yoshi_aim.c): what his tongue can grab counts as pointed at near the pointer
+# ---- Yoshi's aim (runtime/hle/yoshi_aim.c): what his tongue can grab counts as pointed at near the pointer, or the nearest
 YOSHI_AIM = {
     'smg2': {
         **{a: yoshi_asks for a in (0x20b514, 0x20b594, 0x20b618, 0x20b694, 0x20b714)},  # tryYoshiEat, Lick, Capture, Pull, Projectile
