@@ -92,7 +92,7 @@ static Page video(bool) {
     static const int lines[] = {0, 720, 1080, 1440, 2160, 2880, 4320, -75, -50};
     std::vector<std::string> rate_names, line_names;
     for (int r : rates) rate_names.push_back(num(r) + (r == display_rate() && r > 60 ? " (your display)" : ""));
-    for (int l : lines) line_names.push_back(l == 0 ? "Your window's" : l > 0 ? (l == 2160 ? "4K" : l == 4320 ? "8K" : num(l, " lines")) : num(-l, "% of your window"));
+    for (int l : lines) line_names.push_back(l == 0 ? "Your window's" : l > 0 ? (l == 2160 ? "4K" : l == 4320 ? "8K" : num(l, "p")) : num(-l, "% of your window"));
     Page p;
     p.name = "Video";
     p.rows.push_back(choice("Frame rate", "The game moves 60 times a second; above that, the pictures in between are drawn from its own. Smoother, and shown up to "
