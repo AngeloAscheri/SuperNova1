@@ -96,7 +96,7 @@ bool gx_flag(int i) { return S.flags && i >= 0 && (uint32_t)i < S.nflags && (b(S
 int gx_value(int i) { return S.values && i >= 0 && (uint32_t)i < S.nvalues ? h(S.values + (uint64_t)i * 2) : 0; }
 int gx_play_u8(unsigned off) { return S.play ? b(S.play + off) : 0; }
 int gx_play_u16(unsigned off) { return S.play ? h(S.play + off) : 0; }
-int gx_bank(void) { uint64_t p = S.sysc ? at(S.sysc + 0x20) : 0; return p ? h(p) : 0; }  // (Galaxy 2)
+int gx_bank(void) { uint64_t p = S.sysc ? at(S.sysc + 0x20) : 0; return p ? h(p) : 0; }  // (Galaxy 2: what Banktoad keeps; the system file's chunk, +0x20 -> u16)
 bool gx_luigi_file(void) { return !ach_game_now() && S.holder && b(S.holder + 0x48) == 'l'; }  // ("luigi1": Galaxy's Luigi)
 
 static uint64_t galaxy(const char *name) {
