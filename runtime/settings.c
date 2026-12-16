@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "project.h"
 
 #include <SDL3/SDL.h>
 #include <stdarg.h>
@@ -192,7 +193,7 @@ static void put(void *ctx, const char *fmt, ...) {
 
 static void write_settings(void *o) {
     const Settings *s = &g_settings;
-    put(o, "# Nova's settings (the menu edits them: F1, or Back + Start on a controller)\n");
+    put(o, "# " PROJECT_NAME "'s settings (the menu edits them: F1, or Back + Start on a controller)\n");
     put(o, "aspect = %s\nfullscreen = %d\n", s->aspect == ASPECT_ORIGINAL ? "original" : s->aspect == ASPECT_16_10 ? "16:10" : "unlocked", s->fullscreen);
     if (s->res_mode == RES_FIXED) put(o, "resolution = %dp\n", s->res_lines);
     else put(o, "resolution = %s\n", s->res_mode == RES_Q75 ? "75%" : s->res_mode == RES_Q50 ? "50%" : "match");

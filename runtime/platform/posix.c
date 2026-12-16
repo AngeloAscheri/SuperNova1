@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "../platform.h"
+#include "../project.h"
 #include "../launcher_cli.h"
 #include "../log.h"
 #include "posix.h"
@@ -65,7 +66,7 @@ void plat_fatal_notice(void) {
     const char *path = log_path();
     if (!path[0] || log_stderr_elsewhere()) return;  // (a terminal shows it)
     fflush(stderr);
-    char text[1200] = "Nova stopped because of an error.";
+    char text[1200] = PROJECT_NAME " stopped because of an error.";
     FILE *f = fopen(path, "rb");
     if (f) {
         static char tail[16384];
@@ -81,11 +82,11 @@ void plat_fatal_notice(void) {
         if (line) {
             char *end = strchr(line, '\n');
             if (end) *end = 0;
-            snprintf(text, sizeof text, "Nova stopped because of an error:\n\n%.600s", line);
+            snprintf(text, sizeof text, PROJECT_NAME " stopped because of an error:\n\n%.600s", line);
 #ifdef __linux__
             if (strstr(line, "Vulkan") || strstr(line, "VK_") || strstr(line, "vk")) {
                 size_t l = strlen(text);
-                snprintf(text + l, sizeof text - l, "\n\nNova needs a graphics driver with Vulkan 1.3 (Mesa "
+                snprintf(text + l, sizeof text - l, "\n\n" PROJECT_NAME " needs a graphics driver with Vulkan 1.3 (Mesa "
                          "RADV / ANV, or NVIDIA's): update your distribution's graphics drivers.");
             }
 #endif
@@ -93,7 +94,7 @@ void plat_fatal_notice(void) {
     }
     size_t l = strlen(text);
     snprintf(text + l, sizeof text - l, "\n\nDetails: %s", path);
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Nova", text, NULL);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, PROJECT_NAME, text, NULL);
 }
 
 // ---- process

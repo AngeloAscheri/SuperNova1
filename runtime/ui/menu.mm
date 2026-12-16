@@ -9,6 +9,7 @@
 #include <atomic>
 
 #include "ui.h"
+#include "../project.h"
 extern "C" {
 #include "../hle/game.h"
 #include "../hle/skip.h"
@@ -150,9 +151,10 @@ static Page controls(bool) {
     Row speed = slider("Pointer speed", "How fast the stick moves it.", &g_settings.stick_pointer_speed, 25, 400, 25, percent);
     speed.enabled = [] { return g_settings.stick_pointer; };
     p.rows.push_back(speed);
-    p.rows.push_back(choice("Yoshi's aim", "Galaxy 2: what Yoshi's tongue can grab counts as pointed at when the pointer is near it, the nearest first. "
-                            "Light: close by. Strong: a third of the screen around the pointer.", {"Off", "Light", "Strong"},
-                            [] { return g_settings.yoshi_aim; }, [](int i) { g_settings.yoshi_aim = i; }));
+    if (PROJECT_GAME == 1)  // (Yoshi: Galaxy 2's)
+        p.rows.push_back(choice("Yoshi's aim", "What Yoshi's tongue can grab counts as pointed at when the pointer is near it, the nearest first. "
+                                "Light: close by. Strong: a third of the screen around the pointer.", {"Off", "Light", "Strong"},
+                                [] { return g_settings.yoshi_aim; }, [](int i) { g_settings.yoshi_aim = i; }));
     p.rows.push_back(choice("Tilt with the left stick", "A ray, a star ball or a glider is steered by tilting the controller. The left stick does it instead: "
                             "by itself where the controller has no gyro, or always.", {"Without a gyro", "Always", "Never"},
                             [] { return g_settings.stick_tilt; }, [](int i) { g_settings.stick_tilt = i; }));
@@ -160,7 +162,7 @@ static Page controls(bool) {
     p.rows.push_back(heading("Controller"));
     p.rows.push_back(choice("Face buttons", "By their labels: A is A wherever it is. As on a Switch: by place, A on the right. Xbox: A at the bottom.",
                             {"By their labels", "As on a Switch"}, [] { return g_settings.face_buttons; }, [](int i) { g_settings.face_buttons = i; }));
-    p.rows.push_back(choice("Buttons shown", "The button signs in the games and in these menus. Automatic: those of what you play with, a controller's or the keyboard's and mouse's, as you have them set on the Buttons page.",
+    p.rows.push_back(choice("Buttons shown", "The button signs in the game and in these menus. Automatic: those of what you play with, a controller's or the keyboard's and mouse's, as you have them set on the Buttons page.",
                             {"Automatic", "Switch", "Xbox", "PlayStation", "Keyboard and mouse"}, [] { return g_settings.button_icons; }, [](int i) { g_settings.button_icons = i; }));
     p.rows.push_back(slider("Left stick's dead zone", "How far it has to move before anything does. More if Mario walks on his own.", &g_settings.deadzone[0], 0, DEADZONE_MAX, 0.01f, share));
     p.rows.push_back(slider("Right stick's dead zone", "The same for the camera.", &g_settings.deadzone[1], 0, DEADZONE_MAX, 0.01f, share));
@@ -202,10 +204,10 @@ static Page buttons(bool) {
     };
     p.rows.push_back(heading("Controller"));
     for (int s : pad) p.rows.push_back(row(BIND_DEV_PAD, s));
-    p.rows.push_back(action("The controller's as they were", "All its buttons back to where Nova has them.", [] { bind_reset(BIND_DEV_PAD), changed(); }));
+    p.rows.push_back(action("The controller's as they were", "All its buttons back to where " PROJECT_NAME " has them.", [] { bind_reset(BIND_DEV_PAD), changed(); }));
     p.rows.push_back(heading("Keyboard and mouse"));
     for (int s : keys) p.rows.push_back(row(BIND_DEV_KEY, s));
-    p.rows.push_back(action("The keyboard's as they were", "All its keys back to where Nova has them.", [] { bind_reset(BIND_DEV_KEY), changed(); }));
+    p.rows.push_back(action("The keyboard's as they were", "All its keys back to where " PROJECT_NAME " has them.", [] { bind_reset(BIND_DEV_KEY), changed(); }));
     return p;
 }
 static Page sound(bool) {
@@ -226,13 +228,14 @@ static Page game_page(bool in_game) {
     p.rows.push_back(choice("Fast-forward", ("How fast the game runs while F4 is held, or " + on_pad + " on a controller. " + bind_pad_label(g_bind_pad[BIND_PLUS]) + ", or " +
                                              bind_key_label(g_bind_key[BIND_PLUS]) + " on the keyboard, skips a cutscene.").c_str(),
                             {"2 times", "3 times", "4 times"}, [] { return g_settings.fast_forward - 2; }, [](int i) { g_settings.fast_forward = i + 2; }));
-    p.rows.push_back(toggle("Yoshi's tongue aims itself", "Galaxy 2: riding Yoshi, his tongue goes for the nearest thing on the screen it can grab, and the "
-                            "pointer is hidden until you get off. Off: the pointer aims it, with the Controls page's Yoshi's aim.", &g_settings.yoshi_auto));
-    if (!in_game) p.rows.push_back(toggle("Look for updates", "The start screen asks GitHub for a newer Nova.", &g_settings.check_updates));
+    if (PROJECT_GAME == 1)
+        p.rows.push_back(toggle("Yoshi's tongue aims itself", "Riding Yoshi, his tongue goes for the nearest thing on the screen it can grab, and the "
+                                "pointer is hidden until you get off. Off: the pointer aims it, with the Controls page's Yoshi's aim.", &g_settings.yoshi_auto));
+    if (!in_game) p.rows.push_back(toggle("Look for updates", "The start screen asks GitHub for a newer " PROJECT_NAME ".", &g_settings.check_updates));
     if (in_game) {
         p.rows.push_back(heading("Leave"));
         p.rows.push_back(action("Back to the start screen", "Ends the game. It keeps what it last saved; anything since then is lost.", [] { want_restart = 1; }));
-        p.rows.push_back(action("Quit", "Closes Nova. The game keeps what it last saved; anything since then is lost.", [] { want_restart = 2; }));
+        p.rows.push_back(action("Quit", "Closes " PROJECT_NAME ". The game keeps what it last saved; anything since then is lost.", [] { want_restart = 2; }));
     }
     return p;
 }
@@ -253,8 +256,7 @@ static std::string picked;
 static void look_for_files(void) {
     static FoundSave some[24];
     found.clear();
-    for (int g = 0; g < 2; g++)
-        for (int i = 0, n = saves_find(g, some, 24); i < n; i++) found.push_back(some[i]);
+    for (int i = 0, n = saves_find(PROJECT_GAME, some, 24); i < n; i++) found.push_back(some[i]);
     mods_scan();
 }
 static struct { void (*done)(void *, const char *); void *what_for; } choosing;
@@ -296,25 +298,22 @@ static Page files(void) {
         const time_t t = (time_t)s.mtime;
         strftime(when, sizeof when, "%b %d, %Y", localtime(&t));
         r.id = s.dir;
-        r.name = std::string(game_names[s.game]) + ", " + (strcmp(s.from, "Backup") ? std::string("from ") + s.from : std::string("your earlier save")) +
+        r.name = (strcmp(s.from, "Backup") ? std::string("From ") + s.from : std::string("Your earlier save")) +
                  (s.user[0] ? std::string(" (") + s.user + ")" : "");
-        r.help = !files_note.empty() ? files_note : "Copies this save into Nova. The one you have now is kept as a backup.";
+        r.help = !files_note.empty() ? files_note : "Copies this save into " PROJECT_NAME ". The one you have now is kept as a backup.";
         r.value = [s, w = std::string(when)] { return armed == s.dir ? std::string("OK again: use it") : w; };
         r.choose = [s] { if (armed == s.dir) import(s); else armed = s.dir, files_note.clear(); };
         p.rows.push_back(r);
     }
-    for (int g = 0; g < 2; g++)
-        p.rows.push_back(action((std::string(game_names[g]) + ", from a folder").c_str(),
-                                !files_note.empty() ? files_note.c_str() : "A backup's folder, or a portable emulator's. The save you have now is kept as a backup.",
-                                [g] { files_note.clear(); choose_folder(on_folder, (void *)(intptr_t)g); }));
+    p.rows.push_back(action("From a folder", !files_note.empty() ? files_note.c_str() : "A backup's folder, or a portable emulator's. The save you have now is kept as a backup.",
+                            [] { files_note.clear(); choose_folder(on_folder, (void *)(intptr_t)PROJECT_GAME); }));
     const int n = mods_count();
-    for (int g = 0, shown = 0; g < 2; g++)
-        for (int i = 0; i < n; i++) {
+    for (int i = 0, shown = 0; i < n; i++) {
             ModInfo m;
-            if (!mods_info(i, &m) || m.game != g) continue;
+            if (!mods_info(i, &m) || m.game != PROJECT_GAME) continue;
             if (!shown++) p.rows.push_back(heading("Mods"));
             Row r;
-            r.id = std::string("mod ") + (g ? "2 " : "1 "), r.name = std::string(m.name) + (g ? "  (Galaxy 2)" : "  (Galaxy)");
+            r.id = "mod ", r.name = m.name;
             r.help = (m.files && m.textures ? num(m.files, " game files and ") + num(m.textures, " textures made for Dolphin")
                       : m.textures ? num(m.textures, " textures made for Dolphin (a texture pack)") : num(m.files, " game files")) +
                      ". OK: on or off. Left and right: up and down in the list; where two have the same file, the upper one's is used.";
@@ -327,7 +326,7 @@ static Page files(void) {
     p.rows.push_back(toggle("Load texture packs at start", "Texture packs made for Dolphin: every picture is loaded as the game starts, so none shows the "
                                                           "original first. Off: each is loaded the first time it's needed, after a moment.",
                             &g_settings.texpack_prefetch));
-    p.rows.push_back(action("Open the mods folder", "A mod goes into smg1 (Super Mario Galaxy) or smg2 (Super Mario Galaxy 2): its folder, with its romfs folder "
+    p.rows.push_back(action("Open the mods folder", "A mod goes into its " PROJECT_GAME_ID " folder: its own folder, with its romfs folder "
                                                     "or a texture pack in it, or its zip as downloaded.", [] {
         std::string at = "file://";
         if (rt_data_root()[0] != '/') at += '/';

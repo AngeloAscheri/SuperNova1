@@ -15,6 +15,7 @@
 // Resources: files that ship with the app (helper programs, the window icon) - next to the executable (the
 // Windows folder, the .app's Contents/MacOS), in the .app's Contents/Resources, or in the source tree.
 #pragma once
+#include "project.h"
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -22,7 +23,7 @@
 extern "C" {
 #endif
 
-#define RT_BUNDLE_ID "io.github.nova"
+#define RT_BUNDLE_ID "io.github." PROJECT_ID
 
 void rt_paths_init(void);         // first thing in main(), after plat_init
 const char *rt_data_root(void);   // absolute

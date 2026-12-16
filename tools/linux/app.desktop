@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=@NAME@
+Comment=@GAME@, recompiled (bring your own game files)
+Exec=@PROG@
+Icon=@PROG@
+Categories=Game;
+Terminal=false

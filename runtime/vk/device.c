@@ -1,6 +1,7 @@
 // The Vulkan device, the window and its swapchain, and the frames drawn into it (the start screen's, the game's with
 // the menus on top). What the game does with Vulkan is guest.c's.
 #include "vk.h"
+#include "../project.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -75,10 +76,10 @@ static void create_instance(void) {
     const char *layers[] = {"VK_LAYER_KHRONOS_validation"};
     uint32_t loader = VK_API_VERSION_1_0;
     vkEnumerateInstanceVersion(&loader);
-    if (loader < VK_API_VERSION_1_1) FATAL("the Vulkan loader is version 1.0: Nova needs Vulkan 1.1 or newer (update the GPU driver)\n");
+    if (loader < VK_API_VERSION_1_1) FATAL("the Vulkan loader is version 1.0: " PROJECT_NAME " needs Vulkan 1.1 or newer (update the GPU driver)\n");
     g_vk.api = loader < VK_API_VERSION_1_3 ? VK_MAKE_API_VERSION(0, 1, VK_API_VERSION_MINOR(loader), 0) : VK_API_VERSION_1_3;
-    VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "Nova",
-                             .pEngineName = "Nova", .apiVersion = g_vk.api};
+    VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = PROJECT_NAME,
+                             .pEngineName = PROJECT_NAME, .apiVersion = g_vk.api};
     VkInstanceCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .flags = flags, .pApplicationInfo = &app,
                                .enabledExtensionCount = n_ext, .ppEnabledExtensionNames = ext,
                                .enabledLayerCount = validate ? 1 : 0, .ppEnabledLayerNames = layers};
@@ -704,7 +705,7 @@ void ui_window_init(void) {
         bool scripted = v ? atoi(v) != 0 : (getenv("LARECOMP_INPUT") || getenv("LARECOMP_HOST_INPUT") || getenv("LARECOMP_BIND_TEST"));
         if (scripted) SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
     }
-    window = SDL_CreateWindow("Nova", win_w, win_h, wflags);
+    window = SDL_CreateWindow(PROJECT_NAME, win_w, win_h, wflags);
     if (!window) FATAL("SDL_CreateWindow: %s\n", SDL_GetError());
     rt_window_icon(window);
     // the Fullscreen setting applies from the start screen on (not only once the game runs); test windows stay windows

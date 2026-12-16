@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "gamelib.h"
+#include "project.h"
 #include "paths.h"
 #include "launcher_cli.h"
 #include "log.h"
@@ -150,8 +151,11 @@ int main(int argc, char **argv) {
 #else
     setvbuf(stderr, NULL, _IOLBF, 0);
 #endif
-    // The game: LARECOMP_GAME=smg1 | smg2 until the start screen asks; its files are extracted/<id> in the data root
-    if (getenv("LARECOMP_GAME") && !game_select(getenv("LARECOMP_GAME"))) FATAL("LARECOMP_GAME: smg1 or smg2\n");
+    // The game: this project's (runtime/project.h; LARECOMP_GAME=smg1 | smg2 in tests); its files are extracted/<id> in the
+    // data root
+    if (!game_select(getenv("LARECOMP_GAME") ? getenv("LARECOMP_GAME") : PROJECT_GAME_ID)) FATAL("LARECOMP_GAME: smg1 or smg2\n");
+    if (options.title[0] && strcmp(options.title, PROJECT_GAME_ID))
+        FATAL(PROJECT_NAME " plays " PROJECT_GAME_NAME ": --play or --play=" PROJECT_GAME_ID ", not --play=%s\n", options.title);
     char game_root[64];
     snprintf(game_root, sizeof game_root, "extracted/%s", game_info()->id);
     const char *root = game_root;
@@ -174,7 +178,7 @@ int main(int argc, char **argv) {
 #else
     const char *arch = "x86-64";
 #endif
-    LOG("[version] Nova %s (%s, %s)\n", rt_version(), os, arch);  // (bug reports: tools/log_triage.py)
+    LOG("[version] " PROJECT_NAME " %s (%s, %s)\n", rt_version(), os, arch);  // (bug reports: tools/log_triage.py)
 #ifdef __ANDROID__
     if (!g_guest_reserved) {  // (no re-exec here: what took the range, then out)
         FILE *m = fopen("/proc/self/maps", "r");
@@ -190,17 +194,10 @@ int main(int argc, char **argv) {
     skip_launcher = true;  // (for now: the start screen's setup builds the game code, which a phone can't)
 #endif
     rt_paths_init();  // the data root becomes the working directory (runtime/paths.h)
-    if (skip_launcher && !getenv("LARECOMP_GAME") && !options.root[0]) {  // (--play: the one it names, or the game played last)
-        settings_load();
-        int second = options.title[0] ? !strcmp(options.title, "smg2") : g_settings.last_game;
-        if (second) game_select("smg2");
-        if (second != g_settings.last_game) g_settings.last_game = second, settings_save();  // (the start screen points at it)
-        snprintf(game_root, sizeof game_root, "extracted/%s", game_info()->id);
-    }
     if (!options.prepare)  // (the session log's start: runtime/log.c)
         log_start_lines(skip_launcher ? "straight into the game (--play: no start screen)" : "at the start screen");
     if (options.prepare) {
-        if (!freopen("nova-setup.log", "w", stderr)) return 1;
+        if (!freopen(PROJECT_ID "-setup.log", "w", stderr)) return 1;
         setvbuf(stderr, NULL, _IONBF, 0);
         int r = prime_prepare(options.game);
         if (r == 0 && !app_cli_mark_done(options.done, true, rt_version())) {

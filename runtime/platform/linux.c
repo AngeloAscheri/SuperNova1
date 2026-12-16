@@ -27,6 +27,7 @@
 #include <unistd.h>
 
 #include "../platform.h"
+#include "../project.h"
 #include "../launcher_cli.h"
 #include "../log.h"
 #include "posix.h"
@@ -86,7 +87,7 @@ void plat_thread_background(void) { setpriority(PRIO_PROCESS, (id_t)gettid(), 10
 static void require_cpu(void) {
     __builtin_cpu_init();
     if (__builtin_cpu_supports("sse4.2") && __builtin_cpu_supports("popcnt") && __builtin_cpu_supports("ssse3")) return;
-    fprintf(stderr, "FATAL: Nova needs a CPU with SSE4.2 (Intel Nehalem / 2008 or newer, AMD Bulldozer / 2011 "
+    fprintf(stderr, "FATAL: " PROJECT_NAME " needs a CPU with SSE4.2 (Intel Nehalem / 2008 or newer, AMD Bulldozer / 2011 "
                     "or newer).\n");
     exit(1);
 }
@@ -136,8 +137,8 @@ static bool has_setup(const char *dir) {
 const char *linux_data_root(char *buf, size_t size) {
     char xdg[1024], dir[1024] = "";
     const char *x = getenv("XDG_DATA_HOME"), *home = getenv("HOME"), *ai = getenv("APPIMAGE");
-    if (x && *x == '/') snprintf(xdg, sizeof xdg, "%s/nova", x);
-    else snprintf(xdg, sizeof xdg, "%s/.local/share/nova", home && *home ? home : "/tmp");
+    if (x && *x == '/') snprintf(xdg, sizeof xdg, "%s/" PROJECT_ID, x);
+    else snprintf(xdg, sizeof xdg, "%s/.local/share/" PROJECT_ID, home && *home ? home : "/tmp");
     bool appimage = ai && *ai == '/';
     if (appimage) snprintf(dir, sizeof dir, "%s", ai);
     else if (!plat_exe_path(dir, sizeof dir)) dir[0] = 0;
@@ -261,7 +262,7 @@ void plat_print_backtrace(void) {
         if (!s && ours) s = rt_host_fn_name(pc, &off);
         const char *mod = di.dli_fname ? (strrchr(di.dli_fname, '/') ? strrchr(di.dli_fname, '/') + 1 : di.dli_fname) : "?";
         uint64_t moff = pc - (uint64_t)(uintptr_t)di.dli_fbase;
-        if (s && ours) fprintf(stderr, "  #%-2d %016llx %s+%llx (nova+%llx)\n", i, (unsigned long long)pc, s,
+        if (s && ours) fprintf(stderr, "  #%-2d %016llx %s+%llx (" PROJECT_EXE "+%llx)\n", i, (unsigned long long)pc, s,
                                (unsigned long long)off, (unsigned long long)moff);
         else if (s) fprintf(stderr, "  #%-2d %016llx %s+%llx (%s)\n", i, (unsigned long long)pc, s, (unsigned long long)off, mod);
         else fprintf(stderr, "  #%-2d %016llx %s+%llx\n", i, (unsigned long long)pc, mod, (unsigned long long)moff);

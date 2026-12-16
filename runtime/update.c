@@ -28,13 +28,14 @@
 #endif
 
 #include "paths.h"
+#include "project.h"
 #include "platform.h"
 #include "settings.h"
 
 extern const char *rt_version(void);  // runtime/ui/launcher.mm
 
 // GitHub's ".../releases/latest" skips pre-releases, so the release list is asked for and the highest version taken
-#define RELEASES "https://api.github.com/repos/gminustwo/nova/releases?per_page=30"
+#define RELEASES "https://api.github.com/repos/" PROJECT_REPO "/releases?per_page=30"
 static const char *releases_url(void) {
     const char *e = getenv("LARECOMP_UPDATE_API");
     return e && *e ? e : RELEASES;
@@ -264,7 +265,7 @@ static void *check_thread(void *arg) {
     mkdir(dir, 0755);
     remove(out);
     const char *argv[] = {curl, "-fsSL", "--max-time", "20", "-H", "Accept: application/vnd.github+json",
-                          "-A", "Nova-updater", "-o", out, releases_url(), NULL};
+                          "-A", PROJECT_NAME "-updater", "-o", out, releases_url(), NULL};
     PlatProc p = plat_spawn(argv, log, false);
     int r = p ? plat_proc_wait(p, true) : -1;
     size_t len = 0;
@@ -346,7 +347,7 @@ static bool download(const char *url, const char *path, uint64_t size, char *why
     if (!find_curl(curl, sizeof curl)) { snprintf(why, n, "no curl on this system"); return false; }
     snprintf(log, sizeof log, "%s/cache/update.log", rt_data_root());
     remove(path);
-    const char *argv[] = {curl, "-fsSL", "--retry", "2", "-A", "Nova-updater", "-o", path, url, NULL};
+    const char *argv[] = {curl, "-fsSL", "--retry", "2", "-A", PROJECT_NAME "-updater", "-o", path, url, NULL};
     PlatProc p = plat_spawn(argv, log, false);
     if (!p) { snprintf(why, n, "curl didn't start"); return false; }
     int r;
@@ -421,7 +422,7 @@ static void *install_thread(void *arg) {
     if (exe_dir(dir, sizeof dir)) {
         snprintf(upd, sizeof upd, "%s/update", dir);
         mkdir(upd, 0755);
-        snprintf(zip, sizeof zip, "%s/Nova-%s%s", upd, u.tag, ASSET_END);
+        snprintf(zip, sizeof zip, "%s/" PROJECT_NAME "-%s%s", upd, u.tag, ASSET_END);
         snprintf(staging, sizeof staging, "%s/staging", upd);
         set_state(UPD_DOWNLOADING, "");
         if (download(u.asset, zip, u.size, why, sizeof why)) {
@@ -435,16 +436,16 @@ static void *install_thread(void *arg) {
             snprintf(log, sizeof log, "%s/cache/update.log", rt_data_root());
             PlatProc p = exists(tar) ? plat_spawn(argv, log, true) : 0;
             int r = p ? plat_proc_wait(p, true) : -1;
-            snprintf(fresh, sizeof fresh, "%s/Nova", staging);
+            snprintf(fresh, sizeof fresh, "%s/" PROJECT_NAME, staging);
             char exe[1500];
-            snprintf(exe, sizeof exe, "%s/novarecomp.exe", fresh);
+            snprintf(exe, sizeof exe, "%s/" PROJECT_EXE ".exe", fresh);
             if (r != 0 || !exists(exe)) snprintf(why, sizeof why, "the download couldn't be unpacked (tar %d)", r);
             else ok = swap_in(dir, fresh, why, sizeof why);
             plat_remove_tree(staging);
         }
         remove(zip);
         rmdir(upd);
-    } else snprintf(why, sizeof why, "where Nova is isn't known");
+    } else snprintf(why, sizeof why, "where " PROJECT_NAME " is isn't known");
 #elif !defined(__APPLE__) && !defined(__ANDROID__)
     const char *ai = getenv("APPIMAGE");
     char tmp[1200];

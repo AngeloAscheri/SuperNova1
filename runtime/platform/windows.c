@@ -10,6 +10,7 @@
 #include <io.h>
 
 #include "../platform.h"
+#include "../project.h"
 #include "../launcher_cli.h"
 #include "../log.h"
 
@@ -260,8 +261,8 @@ static void log_to_file(void) {
 static void require_cpu(void) {
     __builtin_cpu_init();
     if (__builtin_cpu_supports("sse4.2") && __builtin_cpu_supports("popcnt") && __builtin_cpu_supports("ssse3")) return;
-    MessageBoxA(NULL, "Nova needs a CPU with SSE4.2 (Intel Nehalem / 2008 or newer, AMD Bulldozer / 2011 or newer).",
-                "Nova", MB_ICONERROR | MB_OK);
+    MessageBoxA(NULL, PROJECT_NAME " needs a CPU with SSE4.2 (Intel Nehalem / 2008 or newer, AMD Bulldozer / 2011 or newer).",
+                PROJECT_NAME, MB_ICONERROR | MB_OK);
     ExitProcess(1);
 }
 
@@ -271,7 +272,7 @@ void plat_fatal_notice(void) {
     if (!path[0]) return;
     if (log_stderr_elsewhere() && !getenv("RECOMPLAUNCHER")) return;  // (a console, a script's file: they show it)
     fflush(stderr);
-    char text[1024] = "Nova stopped because of an error.";
+    char text[1024] = PROJECT_NAME " stopped because of an error.";
     FILE *f = fopen(path, "rb");
     if (f) {
         static char tail[16384];
@@ -287,7 +288,7 @@ void plat_fatal_notice(void) {
         if (line) {
             char *end = strchr(line, '\n');
             if (end) *end = 0;
-            snprintf(text, sizeof text, "Nova stopped because of an error:\n\n%.600s", line);
+            snprintf(text, sizeof text, PROJECT_NAME " stopped because of an error:\n\n%.600s", line);
             // (the driver advice is for the start, when no Vulkan device or instance could be made)
             size_t l = strlen(text);
             if (strstr(line, "device lost") || strstr(line, "DEVICE_LOST"))
@@ -296,13 +297,13 @@ void plat_fatal_notice(void) {
                          "GPU driver can help.");
             else if (strstr(line, "vkCreateInstance") || strstr(line, "Vulkan 1.3") || strstr(line, "vkCreateDevice") ||
                      strstr(line, "no Vulkan device"))
-                snprintf(text + l, sizeof text - l, "\n\nNova needs a graphics driver with Vulkan 1.3: install the "
+                snprintf(text + l, sizeof text - l, "\n\n" PROJECT_NAME " needs a graphics driver with Vulkan 1.3: install the "
                          "latest driver for your GPU (NVIDIA, AMD or Intel).");
         }
     }
     size_t l = strlen(text);
     snprintf(text + l, sizeof text - l, "\n\nDetails: %s", path);
-    MessageBoxA(NULL, text, "Nova", MB_ICONERROR | MB_OK);
+    MessageBoxA(NULL, text, PROJECT_NAME, MB_ICONERROR | MB_OK);
 }
 
 // Windows' accessibility shortcuts - Shift pressed five times (Sticky Keys), right Shift held 8 s (Filter Keys), Num
@@ -352,7 +353,7 @@ static void access_keys_off(void) {
     SystemParametersInfoA(SPI_SETTOGGLEKEYS, sizeof t, &t, 0);
     SystemParametersInfoA(SPI_SETFILTERKEYS, sizeof f, &f, 0);
     atexit(access_keys_restore);  // (and plat_terminate: the quick exit skips the handlers registered before it)
-    fprintf(stderr, "[input] Windows' Sticky Keys / Filter Keys / Toggle Keys shortcuts off while Nova runs\n");
+    fprintf(stderr, "[input] Windows' Sticky Keys / Filter Keys / Toggle Keys shortcuts off while " PROJECT_NAME " runs\n");
 }
 
 void plat_init(void) {
@@ -459,7 +460,7 @@ void plat_print_backtrace(void) {
         const char *s = plat_symbol(pc, &off);
         if (!s) s = rt_host_fn_name(pc, &off);
         if (s) fprintf(stderr, "  #%-2d %016llx %s+%llx\n", i, (unsigned long long)pc, s, (unsigned long long)off);
-        else fprintf(stderr, "  #%-2d %016llx nova+%llx\n", i, (unsigned long long)pc,
+        else fprintf(stderr, "  #%-2d %016llx " PROJECT_EXE "+%llx\n", i, (unsigned long long)pc,
                      (unsigned long long)(pc - exe));
     }
 }
