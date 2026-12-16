@@ -121,7 +121,7 @@ void settings_load(void) {
         const float v = (float)atof(val);
 #define KEY(k) else if (!strcmp(key, k))
         if (key[0] == '#') continue;
-        KEY("aspect") s->aspect = strcmp(val, "original") ? ASPECT_UNLOCKED : ASPECT_ORIGINAL;
+        KEY("aspect") s->aspect = !strcmp(val, "original") ? ASPECT_ORIGINAL : !strcmp(val, "16:10") ? ASPECT_16_10 : ASPECT_UNLOCKED;
         KEY("fullscreen") s->fullscreen = n != 0;
         KEY("resolution") {  // match, 75%, 50%, <lines>p
             s->res_mode = !strcmp(val, "75%") ? RES_Q75 : !strcmp(val, "50%") ? RES_Q50 : n >= 360 && n <= 8640 ? RES_FIXED : RES_MATCH;
@@ -193,7 +193,7 @@ static void put(void *ctx, const char *fmt, ...) {
 static void write_settings(void *o) {
     const Settings *s = &g_settings;
     put(o, "# Nova's settings (the menu edits them: F1, or Back + Start on a controller)\n");
-    put(o, "aspect = %s\nfullscreen = %d\n", s->aspect == ASPECT_ORIGINAL ? "original" : "unlocked", s->fullscreen);
+    put(o, "aspect = %s\nfullscreen = %d\n", s->aspect == ASPECT_ORIGINAL ? "original" : s->aspect == ASPECT_16_10 ? "16:10" : "unlocked", s->fullscreen);
     if (s->res_mode == RES_FIXED) put(o, "resolution = %dp\n", s->res_lines);
     else put(o, "resolution = %s\n", s->res_mode == RES_Q75 ? "75%" : s->res_mode == RES_Q50 ? "50%" : "match");
     put(o, "frame_rate = %d\nvsync = %s\nshow_fps = %d\n", s->frame_rate, k_vsync[s->vsync_mode & 3], s->show_fps);

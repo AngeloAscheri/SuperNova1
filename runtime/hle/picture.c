@@ -1,4 +1,4 @@
-// The picture's shape: the window's instead of 16:9 (Video "Picture shape").
+// The picture's shape: the window's instead of 16:9, or 16:10 (Video "Picture shape").
 //
 // Galaxy draws a squeezed picture, as Wii games do: its frame buffer is the same size whatever the shape, and its
 // camera's aspect ratio and the width its 2D is laid out in (832 units in the first game, 812 in the second, 456 high)
@@ -30,6 +30,7 @@ void picture_window(uint32_t w, uint32_t h) {
         forced = e && sscanf(e, "%f:%f", &a, &b) == 2 && b > 0 ? a / b / (16.0f / 9) : 0;
     }
     if (forced > 0) s = forced;
+    else if (g_settings.aspect == ASPECT_16_10) s = 16.0f / 10 / (16.0f / 9);  // (0.9: the Steam Deck's, bars in another window)
     else if (g_settings.aspect != ASPECT_UNLOCKED) s = 1;
     if (fabsf(s - 1) < 0.005f) s = 1;
     if (s < 0.75f) s = 0.75f;  // (4:3: bars above and below in a taller window)
