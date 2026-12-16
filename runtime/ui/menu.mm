@@ -162,7 +162,7 @@ static Page controls(bool) {
     p.rows.push_back(heading("Controller"));
     p.rows.push_back(choice("Face buttons", "By their labels: A is A wherever it is. As on a Switch: by place, A on the right. Xbox: A at the bottom.",
                             {"By their labels", "As on a Switch"}, [] { return g_settings.face_buttons; }, [](int i) { g_settings.face_buttons = i; }));
-    p.rows.push_back(choice("Buttons shown", "The button signs in the games and in these menus. Automatic: those of what you play with, a controller's or the keyboard's and mouse's, as you have them set on the Buttons page.",
+    p.rows.push_back(choice("Buttons shown", "The button signs in the game and in these menus. Automatic: those of what you play with, a controller's or the keyboard's and mouse's, as you have them set on the Buttons page.",
                             {"Automatic", "Switch", "Xbox", "PlayStation", "Keyboard and mouse"}, [] { return g_settings.button_icons; }, [](int i) { g_settings.button_icons = i; }));
     p.rows.push_back(slider("Left stick's dead zone", "How far it has to move before anything does. More if Mario walks on his own.", &g_settings.deadzone[0], 0, DEADZONE_MAX, 0.01f, share));
     p.rows.push_back(slider("Right stick's dead zone", "The same for the camera.", &g_settings.deadzone[1], 0, DEADZONE_MAX, 0.01f, share));

@@ -223,7 +223,7 @@ static void *setup_main(void *) {
     else {
         std::vector<Found> found;
         bool other = false, packed = false;
-        tell("Looking for the games", 0.01);
+        tell("Looking for the game", 0.01);
         find_games(from, 0, found, &other, &packed);
         if (found.empty()) find_games(parent(from), 3, found, &other, &packed);  // (its exefs or romfs chosen: the other beside it)
         if (found.empty()) {
