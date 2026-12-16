@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Nova
-Comment=Super Mario Galaxy and Super Mario Galaxy 2, recompiled (bring your own game files)
-Exec=nova
-Icon=nova
-Categories=Game;
-Terminal=false

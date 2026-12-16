@@ -1,7 +1,7 @@
 #!/bin/bash
 # tools/linux/package.sh <x86_64|aarch64> (inside the amd64 build container, tools/linux/appimage.sh): the game built
 # against build/linux/<arch>/deps and the game code generator helper (tools/linux/gen_helper.sh) put together
-# as an AppDir and packed by appimagetool: build/dist/Nova-<version>-linux-<arch>.AppImage
+# as an AppDir and packed by appimagetool: build/dist/<name>-<version>-linux-<arch>.AppImage (runtime/project.h)
 # (named like the macOS / Windows releases).
 # Shipped next to the executable (usr/bin, where runtime/paths.c rt_resource looks): what the start screen
 # builds the game code with on the player's machine (runtime/gamebuild.c: novagen/, zig/ from tools/fetch_zig.sh,
@@ -15,7 +15,9 @@ P=$L/deps
 B=$L/game
 APPDIR=$L/AppDir
 VERSION=$(sed -n 's/^#define LARECOMP_VERSION "\(.*\)"/\1/p' runtime/ui/launcher.mm)
-OUT="build/dist/Nova-$VERSION-linux-$ARCH.AppImage"
+project() { sed -n "s/^#define $1 \"\\([^\"]*\\)\".*/\\1/p" runtime/project.h; }
+NAME=$(project PROJECT_NAME) PROG=$(project PROJECT_EXE) GAME=$(project PROJECT_GAME_NAME)
+OUT="build/dist/$NAME-$VERSION-linux-$ARCH.AppImage"
 JOBS=${JOBS:-$(nproc)}  # (JOBS=<n>: fewer - a desktop that crashes under a full all-core load)
 
 tools/linux/build_deps.sh "$ARCH"
@@ -30,14 +32,14 @@ else
 fi
 
 # the app alone (the game code is built on the player's machine)
-make -j"$JOBS" B="$B" DEPS="$P" SHADERC=-lshaderc_shared "${MAKEARGS[@]}" "$B/nova"
-if nm "$B/nova" | grep ' f_70' >/dev/null; then echo "$B/nova has game code linked in"; exit 1; fi
+make -j"$JOBS" B="$B" DEPS="$P" SHADERC=-lshaderc_shared "${MAKEARGS[@]}" "$B/$PROG"
+if nm "$B/$PROG" | grep ' f_70' >/dev/null; then echo "$B/$PROG has game code linked in"; exit 1; fi
 ZIG_TARGET=$ARCH-linux tools/fetch_zig.sh
 
 # ---- AppDir
 rm -rf "$APPDIR" && mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib"
-cp "$B/nova" "$APPDIR/usr/bin/"
-llvm-strip --strip-debug "$APPDIR/usr/bin/nova"  # (symbols stay: crash backtraces name functions)
+cp "$B/$PROG" "$APPDIR/usr/bin/"
+llvm-strip --strip-debug "$APPDIR/usr/bin/$PROG"  # (symbols stay: crash backtraces name functions)
 cp docs/icon/icon.png "$APPDIR/usr/bin/icon.png"
 cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$APPDIR/usr/bin/"  # (start screen font, OFL)
 cp third_party/fonts/Baloo2/OFL.txt "$APPDIR/usr/bin/Baloo2-OFL.txt"
@@ -47,15 +49,15 @@ cp -R "$L/helper/novagen" build/zig "$APPDIR/usr/bin/"
 mkdir "$APPDIR/usr/bin/gamelib-src"
 cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
    "$APPDIR/usr/bin/gamelib-src/"
-cp tools/linux/AppRun "$APPDIR/" && chmod +x "$APPDIR/AppRun"
+sed "s/@PROG@/$PROG/" tools/linux/AppRun > "$APPDIR/AppRun" && chmod +x "$APPDIR/AppRun"
 [ ! -f recomplauncher.json ] || cp recomplauncher.json "$APPDIR/recomplauncher.json"  # (the launcher reads it from the image; none yet)
-cp tools/linux/nova.desktop "$APPDIR/"
-cp docs/icon/icon.png "$APPDIR/nova.png" && ln -sf nova.png "$APPDIR/.DirIcon"
+sed -e "s/@NAME@/$NAME/" -e "s/@PROG@/$PROG/" -e "s/@GAME@/$GAME/" tools/linux/app.desktop > "$APPDIR/$PROG.desktop"
+cp docs/icon/icon.png "$APPDIR/$PROG.png" && ln -sf "$PROG.png" "$APPDIR/.DirIcon"
 
-# libraries: what nova needs (DT_NEEDED, recursively) that deps/ provides; anything else must be a system one
+# libraries: what the program needs (DT_NEEDED, recursively) that deps/ provides; anything else must be a system one
 needed() { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; }
 SYSTEM_LIBS='^(libc|libm|libdl|libpthread|librt|libresolv|libstdc\+\+|libgcc_s|libvulkan)\.so|^ld-linux'
-todo=("$APPDIR/usr/bin/nova")
+todo=("$APPDIR/usr/bin/$PROG")
 while [ ${#todo[@]} -gt 0 ]; do
     f=${todo[0]}; todo=("${todo[@]:1}")
     for n in $(needed "$f"); do
@@ -69,7 +71,7 @@ while [ ${#todo[@]} -gt 0 ]; do
         fi
     done
 done
-patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/nova"
+patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/$PROG"
 if ls "$APPDIR/usr/lib" | grep -iE 'x264|x265|xvid|postproc|vulkan'; then  # (no GPL codecs, no Vulkan loader)
     echo "package: library that must not ship"; exit 1
 fi

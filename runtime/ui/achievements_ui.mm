@@ -11,6 +11,7 @@
 #include <SDL3/SDL.h>
 
 #include "ui.h"
+#include "../project.h"
 extern "C" {
 #include "../achievements.h"
 #include "../retroach.h"
@@ -87,10 +88,8 @@ static void phone_over(Box b) {
 }
 
 // ------------------------------------------------------------------ the page
-static int viewed = -1;  // (the start screen: which game's list)
 Page achievements_page(bool in_game) {
-    if (viewed < 0 || in_game) viewed = ach_game_now();
-    const int g = viewed;
+    const int g = ach_game_now();
     Page p;
     p.name = "Achievements";
     Row r;
@@ -104,13 +103,6 @@ Page achievements_page(bool in_game) {
     r.value = [] { return std::string(g_settings.ach_popups ? "On" : "Off"); };
     r.step = [](int) { g_settings.ach_popups = !g_settings.ach_popups, settings_save(); };
     p.rows.push_back(r);
-    if (!in_game) {
-        r = Row();
-        r.name = "Game", r.help = "Whose achievements the list shows.";
-        r.value = [] { return std::string(viewed ? "Super Mario Galaxy 2" : "Super Mario Galaxy"); };
-        r.step = [](int) { viewed = !viewed; };
-        p.rows.push_back(r);
-    }
 
     // RetroAchievements
     RaStatus st;

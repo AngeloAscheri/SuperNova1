@@ -22,6 +22,7 @@
 // Not on Android (no curl there). Not in scripted test runs, unless LARECOMP_RA_HOST names a server to talk to instead
 // (a stand-in on this computer: "127.0.0.1:<port>").
 #include "retroach.h"
+#include "project.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -111,7 +112,7 @@ static bool cred_save(const char *user, const char *token) {
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "wb");
     if (!f) return false;
-    fprintf(f, "# Nova: your RetroAchievements login - its token, not your password. Log out on the Achievements page, "
+    fprintf(f, "# " PROJECT_NAME ": your RetroAchievements login - its token, not your password. Log out on the Achievements page, "
                "or delete this file.\nuser %s\ntoken %s\n", user, token);
     bool ok = !ferror(f);
     if (fclose(f) || !ok) { remove(tmp); return false; }
@@ -147,7 +148,7 @@ static const char *user_agent(void) {
 #else
         const char *arch = "x86-64";
 #endif
-        snprintf(ua, sizeof ua, "Nova/%s (%s; %s; +https://github.com/gminustwo/nova) rcheevos/%s", v, os,
+        snprintf(ua, sizeof ua, PROJECT_NAME "/%s (%s; %s; +https://github.com/" PROJECT_REPO ") rcheevos/%s", v, os,
                  arch, RCHEEVOS_VERSION_STRING);
     }
     return ua;

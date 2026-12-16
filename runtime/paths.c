@@ -13,6 +13,7 @@
 #endif
 
 #include "gamelib.h"
+#include "project.h"
 #include "paths.h"
 #include "launcher_cli.h"
 #include "platform.h"
@@ -72,7 +73,7 @@ static bool writable(const char *dir) {
 
 static void fail(const char *msg) {
     fprintf(stderr, "%s\n", msg);
-    if (!prime_headless) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Nova", msg, NULL);
+    if (!prime_headless) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, PROJECT_NAME, msg, NULL);
     exit(1);
 }
 
@@ -108,11 +109,11 @@ void rt_paths_init(void) {
     char msg[1400];
     if (!is_dir(root) || !writable(root) || chdir(root) != 0) {
 #ifdef _WIN32
-        snprintf(msg, sizeof msg, "Nova can't write to its folder:\n%s\n\nIt keeps game files, and saves "
-                 "next to the program. Move the \"Nova\" folder somewhere you can write to (e.g. Documents or "
+        snprintf(msg, sizeof msg, PROJECT_NAME " can't write to its folder:\n%s\n\nIt keeps game files, and saves "
+                 "next to the program. Move the \"" PROJECT_NAME "\" folder somewhere you can write to (e.g. Documents or "
                  "Desktop, not Program Files) and start it again.", root);
 #else
-        snprintf(msg, sizeof msg, "Nova can't write to its data folder:\n%s", root);
+        snprintf(msg, sizeof msg, PROJECT_NAME " can't write to its data folder:\n%s", root);
 #endif
         fail(msg);
     }
@@ -243,7 +244,7 @@ static bool copies_file(char *out, size_t n) {  // false: none here (not Windows
     const char *la = getenv("LOCALAPPDATA"), *env = getenv("LARECOMP_DATA_ROOT");
     char exe[1100];
     if (!la || !*la || (env && *env) || !resolve(g_exe_dir, exe, sizeof exe) || !path_eq(exe, g_root)) return false;
-    snprintf(out, n, "%s\\Nova\\copies.txt", la);
+    snprintf(out, n, "%s\\" PROJECT_NAME "\\copies.txt", la);
     return true;
 #else
     (void)out, (void)n;

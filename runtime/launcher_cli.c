@@ -1,4 +1,5 @@
 #include "launcher_cli.h"
+#include "project.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -94,18 +95,17 @@ bool app_cli_mark_done(const char *path, bool ready, const char *version) {
     }
     FILE *f = fopen(path, "wb");
     if (!f) return false;
-    bool ok = fprintf(f, "Nova %s: the game is set up.\n", version ? version : "") > 0;
+    bool ok = fprintf(f, PROJECT_NAME " %s: the game is set up.\n", version ? version : "") > 0;
     return fclose(f) == 0 && ok;
 }
 
 void app_cli_help(void) {
-    puts("Nova\n"
+    puts(PROJECT_NAME "\n"
          "  --prepare --game=<folder>\n"
-         "      Set up Super Mario Galaxy or Super Mario Galaxy 2 (v1.2.0) from its extracted exefs and romfs\n"
+         "      Set up " PROJECT_GAME_NAME " (v1.2.0) from its extracted exefs and romfs\n"
          "      folders, without a window; exit 0 when ready. Prints progress <0..1> <message>. Details:\n"
-         "      nova-setup.log in the data folder.\n"
-         "  --play               Start the prepared game directly: the one played last.\n"
-         "  --play=<game>        ... smg1 (Super Mario Galaxy) or smg2 (Super Mario Galaxy 2).\n"
+         "      " PROJECT_ID "-setup.log in the data folder.\n"
+         "  --play               Start the prepared game directly.\n"
          "  --data-root=<path>    Use this data folder for setup, settings and saves.\n"
          "  --done=<file>        With --prepare: write this file once the game is ready. With --play: remove it\n"
          "                       when the game isn't set up any more (a launcher's sign to set it up again).\n"

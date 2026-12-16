@@ -1,5 +1,5 @@
 #!/bin/bash
-# tools/android/apk.sh: build/android/Nova-<version>-android.apk - the runtime (make PLATFORM=android) with its
+# tools/android/apk.sh: build/android/<name>-<version>-android.apk - the runtime (make PLATFORM=android) with its
 # libraries (tools/android/build_deps.sh) and SDL's Java activity, packaged by Gradle (android/, which Android Studio
 # opens too). No game code inside: like the PC builds, the game code library is built from the player's own game files
 # (make PLATFORM=android build/android/build/novagame.so, for now on a PC) and copied to the device with the game files.
@@ -9,6 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 . tools/android/env.sh
 VERSION=$(sed -n 's/^#define LARECOMP_VERSION "\(.*\)"/\1/p' runtime/ui/launcher.mm)  # (as android/app/build.gradle)
+NAME=$(sed -n 's/^#define PROJECT_NAME "\([^"]*\)".*/\1/p' runtime/project.h)
 
 tools/android/build_deps.sh  # (quick when built: it skips each part whose output exists)
 make PLATFORM=android NDK="$NDK" -j"${JOBS:-$(getconf _NPROCESSORS_ONLN)}" build/android/build/libmain.so  # (JOBS=<n>)
@@ -34,5 +35,5 @@ W() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 echo "sdk.dir=$(W "$SDK")" > android/local.properties
 GRADLE=./gradlew; [ $HOST = windows-x86_64 ] && GRADLE=./gradlew.bat
 (cd android && "$GRADLE" --no-daemon -q assembleRelease)
-cp android/app/build/outputs/apk/release/app-release.apk "$A/Nova-$VERSION-android.apk"
-echo "built $A/Nova-$VERSION-android.apk ($(du -h "$A/Nova-$VERSION-android.apk" | cut -f1))"
+cp android/app/build/outputs/apk/release/app-release.apk "$A/$NAME-$VERSION-android.apk"
+echo "built $A/$NAME-$VERSION-android.apk ($(du -h "$A/$NAME-$VERSION-android.apk" | cut -f1))"

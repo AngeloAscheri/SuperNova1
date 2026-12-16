@@ -7,13 +7,13 @@
 #                                      checkout's private/game, or the PC / Mac / Linux version's own extracted/
 #   extracted/novagame.so(.id)        the game code library: next to this script (a test kit), else
 #                                      make PLATFORM=android build/android/build/novagame.so
-# The APK: next to this script, else the newest build/android/Nova-*-android.apk (tools/android/apk.sh).
+# The APK: next to this script, else the newest build/android/*-android.apk (tools/android/apk.sh).
 # --no-game: the APK and library only (adb push skips unchanged files anyway). --launch: start the app; --log: then
 # follow the runtime's log (nova.log) and the app's logcat, and save both next to this script.
 # bash 3.2 (macOS) compatible.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-PKG=io.github.nova
+PKG=io.github.$(sed -n 's/^#define PROJECT_ID "\([^"]*\)".*/\1/p' "$(dirname "$0")/../../runtime/project.h")
 ROOT=/sdcard/Android/data/$PKG/files
 GAME= NOGAME= LAUNCH= LOG=
 for a in "$@"; do case $a in --no-game) NOGAME=1 ;; --launch) LAUNCH=1 ;; --log) LAUNCH=1 LOG=1 ;; *) GAME=$a ;; esac; done
@@ -27,9 +27,9 @@ ADB=${ADB:-$(first ${REPO:+"$REPO/build/android/sdk/platform-tools/adb"} ${REPO:
 [ -n "$ADB" ] || { echo "adb not found: install Android Studio (or the SDK platform-tools), or set ADB=<path>"; exit 1; }
 "$ADB" get-state >/dev/null 2>&1 || { echo "no Android device or emulator running ($ADB devices)"; exit 1; }
 
-APK=$(first "$(ls -t "$HERE"/Nova-*-android.apk 2>/dev/null | head -1)" \
-    ${REPO:+"$(ls -t "$REPO"/build/android/Nova-*-android.apk 2>/dev/null | head -1)"})
-[ -n "$APK" ] || { echo "no Nova-*-android.apk (tools/android/apk.sh)"; exit 1; }
+APK=$(first "$(ls -t "$HERE"/*-android.apk 2>/dev/null | head -1)" \
+    ${REPO:+"$(ls -t "$REPO"/build/android/*-android.apk 2>/dev/null | head -1)"})
+[ -n "$APK" ] || { echo "no *-android.apk (tools/android/apk.sh)"; exit 1; }
 LIB=$(first "$HERE/novagame.so")
 if [ -z "$LIB" ] && [ -n "$REPO" ]; then
     (cd "$REPO" && make PLATFORM=android -j"$(getconf _NPROCESSORS_ONLN)" build/android/build/novagame.so)
