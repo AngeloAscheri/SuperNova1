@@ -113,9 +113,11 @@ static Page video(bool) {
                                 g_settings.res_mode = i == 0 ? RES_MATCH : i == 7 ? RES_Q75 : i == 8 ? RES_Q50 : RES_FIXED;
                                 if (lines[i] > 0) g_settings.res_lines = lines[i];
                             }));
-    p.rows.push_back(choice("Picture shape", "The window's: you see more of the galaxy to the sides, up to 32:9, or above and below, as on a 16:10 screen. 16:9: as on the Switch, with bars.",
-                            {"The window's", "16:9"}, [] { return g_settings.aspect == ASPECT_UNLOCKED ? 0 : 1; },
-                            [](int i) { g_settings.aspect = i ? ASPECT_ORIGINAL : ASPECT_UNLOCKED; }));
+    p.rows.push_back(choice("Picture shape", "The window's: you see more of the galaxy to the sides, up to 32:9, or above and below on a narrower screen. "
+                            "16:10: as on the Steam Deck's screen, more above and below than 16:9, with bars in a window of another shape. 16:9: as on the Switch.",
+                            {"The window's", "16:10", "16:9"},
+                            [] { return g_settings.aspect == ASPECT_16_10 ? 1 : g_settings.aspect == ASPECT_ORIGINAL ? 2 : 0; },
+                            [](int i) { g_settings.aspect = i == 1 ? ASPECT_16_10 : i == 2 ? ASPECT_ORIGINAL : ASPECT_UNLOCKED; }));
     p.rows.push_back(toggle("Fullscreen", "The whole screen, or a window.", &g_settings.fullscreen, [] { want_fullscreen = true; }));
     p.rows.push_back(choice("V-Sync", "On: no tearing, shown as soon as can be. Strict: each picture waits its turn, the evenest when the frame rate is just your "
                             "display's. Off: the least delay, but it may tear.",

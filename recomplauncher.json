@@ -156,6 +156,12 @@
           }
         },
         {
+          "label": "16:10 (Steam Deck)",
+          "set": {
+            "aspect": "16:10"
+          }
+        },
+        {
           "label": "16:9",
           "set": {
             "aspect": "original"

@@ -2,7 +2,7 @@
 #pragma once
 #include <stdbool.h>
 
-enum { ASPECT_UNLOCKED = 0, ASPECT_ORIGINAL = 1 };
+enum { ASPECT_UNLOCKED = 0, ASPECT_ORIGINAL = 1, ASPECT_16_10 = 2 };  // the window's shape, 16:9, 16:10
 enum { RES_MATCH = 0, RES_FIXED, RES_Q75, RES_Q50 };  // the window's own, res_lines lines, a share of the window's
 enum { VSYNC_MAILBOX = 0, VSYNC_FIFO, VSYNC_FIFO_RELAXED, VSYNC_IMMEDIATE };  // the present mode (runtime/vk/device.c)
 // What A, B, X and Y are on a controller: the buttons labeled so (Cross is A, Circle B, Square X, Triangle Y), or the ones
@@ -19,7 +19,7 @@ extern const char *const g_language_names[N_LANGUAGES];  // for the menu
 
 typedef struct {
     // Picture
-    int aspect;            // ASPECT_*: the window's (4:3 to 32:9), or 16:9 with bars
+    int aspect;            // ASPECT_*: the window's (4:3 to 32:9), or 16:9 or 16:10 with bars
     bool fullscreen;
     int res_mode;          // RES_*
     int res_lines;         // RES_FIXED: how many
