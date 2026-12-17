@@ -1,6 +1,6 @@
 # Building SuperNova1 on Windows (x86-64)
 
-Super Mario Galaxy (the Nintendo Switch version, v1.2.0), recompiled to run as a PC program. You need your own copy of the
+Super Mario Galaxy (the Nintendo Switch version, v1.2.0 or v1.3.1), recompiled to run as a PC program. You need your own copy of the
 game: nothing of it is in this repository. Which game a checkout builds is in `runtime/project.h`.
 
 ## One-time setup

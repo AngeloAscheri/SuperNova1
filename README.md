@@ -9,7 +9,7 @@ game's code is statically recompiled on your computer from your own copy; its gr
 Vulkan driver. Its twin, [SuperNova2](https://github.com/gminustwo/SuperNova2), does the same for *Super Mario Galaxy 2*.
 
 > [!NOTE]
-> **No game files are included.** You need your own copy of the game, version **1.2.0**, dumped from your own console,
+> **No game files are included.** You need your own copy of the game, version **1.2.0** or **1.3.1**, dumped from your own console,
 > with its files extracted. Nothing from the game is in this repository or in the release downloads.
 
 > [!IMPORTANT]
@@ -58,8 +58,8 @@ Vulkan driver. Its twin, [SuperNova2](https://github.com/gminustwo/SuperNova2), 
 - Windows 10 or 11 (64-bit), or a 64-bit Linux; a processor with SSE4.2, better with AVX2
 - A graphics card with a Vulkan 1.1 driver or newer
 - 8 GB of memory; about 4 GB of disk space
-- Your copy of *Super Mario Galaxy* for Nintendo Switch, with its update **1.2.0**, as extracted files: an `exefs` folder and
-  a `romfs` folder
+- Your copy of *Super Mario Galaxy* for Nintendo Switch, with its update **1.2.0** or **1.3.1** (the newest), as extracted files:
+  an `exefs` folder and a `romfs` folder
 
 ## Getting started
 
@@ -73,6 +73,9 @@ Vulkan driver. Its twin, [SuperNova2](https://github.com/gminustwo/SuperNova2), 
 To start the game without the start screen (Steam, Playnite): `nova1recomp.exe --play`.
 
 When a newer version is out, the start screen offers it and installs it in place. Your game, saves and settings stay.
+
+To go from one version of the game to the other, delete the `extracted` folder next to SuperNova1 and choose **Set up** again
+with the other version's files. Your saves stay.
 
 ## The Star Pointer without a gyro
 
